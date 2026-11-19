@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=House Cleaner Robot
+Comment=Launch autonomous house cleaning robot simulation
+Exec=python3 /home/koko/dev/house_cleaner_ws/launch_gui.py
+Icon=applications-robotics
+Terminal=true
+Categories=Development;Robotics;Simulation;
+Keywords=ros2;robot;simulation;gazebo;
+StartupNotify=true

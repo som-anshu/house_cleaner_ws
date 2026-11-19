@@ -130,8 +130,8 @@ def generate_launch_description():
     ld.add_action(DeclareLaunchArgument(
         'y_pose', default_value='0.0', description='Spawn y (m)'))
     ld.add_action(DeclareLaunchArgument(
-        'libgl_software', default_value='1',
-        description='Force Mesa llvmpipe software rendering (1, default)'))
+        'libgl_software', default_value='0',
+        description='Force Mesa llvmpipe software rendering (1=yes, 0=auto)'))
 
     ld.add_action(set_env_resources)
     ld.add_action(set_env_model)

@@ -34,7 +34,6 @@ from rclpy.qos import (
     ReliabilityPolicy,
 )
 
-from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Bool, Header
@@ -68,6 +67,7 @@ class BatterySim(Node):
         self.charging = False
         self.seated = False
         self.speed = 0.0
+        self.last_odom_time = None
         self.charge_cmd = DockCommand.CMD_STOP
         self.empty_latched = False
 
@@ -92,21 +92,13 @@ class BatterySim(Node):
                 reliability=ReliabilityPolicy.RELIABLE,
             ),
         )
-        # Listen to the smoothed cmd_vel (the chain that actually reaches the
-        # robot) so drain matches real motion, not the raw controller output.
-        self.cmd_sub = self.create_subscription(
-            Twist, "/cmd_vel_smoothed", self._cmd_cb, 10
-        )
-        # Fallback: also drain on the raw /cmd_vel so the node works even
-        # before the smoother/collision_monitor chain is up.
-        self.cmd_sub_raw = self.create_subscription(
-            Twist, "/cmd_vel", self._cmd_cb, 10
-        )
         # Odom is the ground-truth motion source and is always present (Nav2's
         # EKF publishes it even if the cmd_vel smoothing chain is restarted or
         # renamed).  Draining from odometry makes low-battery reachable and
         # testable in every mode instead of only when a specific velocity
-        # topic happens to be alive.
+        # topic happens to be alive.  Other velocity topics are intentionally
+        # NOT used: two writers racing on self.speed caused drain to follow
+        # stale commands.
         self.odom_sub = self.create_subscription(
             Odometry, "/odom", self._odom_cb, 10
         )
@@ -120,17 +112,13 @@ class BatterySim(Node):
         )
 
     # ------------------------------------------------------------------ I/O
-    def _cmd_cb(self, msg):
-        # Only the linear speed matters for drain; angular velocity (spin in
-        # place) does not consume meaningful energy.
-        self.speed = math.hypot(msg.linear.x, msg.linear.y)
-
     def _odom_cb(self, msg):
         # Ground-truth motion source (always published).  Same speed model as
         # the cmd_vel callbacks — linear magnitude only.
         self.speed = math.hypot(
             msg.twist.twist.linear.x, msg.twist.twist.linear.y
         )
+        self.last_odom_time = self.get_clock().now()
 
     def _dock_cmd_cb(self, msg):
         self.charge_cmd = msg.command
@@ -156,6 +144,12 @@ class BatterySim(Node):
     # ------------------------------------------------------------------ tick
     def _battery_timer_cb(self):
         dt = 0.2
+        # A stale speed (no /odom for >0.5 s) must not keep draining
+        # indefinitely when the odom stream drops out.
+        if self.last_odom_time is None or (
+            self.get_clock().now() - self.last_odom_time
+        ).nanoseconds / 1e9 > 0.5:
+            self.speed = 0.0
         # Re-read the rates each tick so operators can accelerate (or decelerate)
         # drain/charge on a live mission with `ros2 param set` — no relaunch or
         # rebuild needed.  The defaults from init are used when the params are

@@ -193,10 +193,13 @@ class MissionSupervisor(Node):
         self.creep_client = self.create_client(CreepToDock, "/creep_to_dock")
         self.undock_client = self.create_client(Trigger, "/undock")
 
-        # ---- watchdog: cancels the current goal on low battery.  Because
-        # send_goal() uses spin_until_future_complete (which renders the
-        # node), this timer runs while the action is in flight.
-        self.create_timer(0.5, self._watchdog_cb)
+        # Shared-state watchdog removed: goal abortion is now decided
+        # synchronously inside _nav_abort_reason() (called by send_goal's
+        # spin loops), so there is no timer mutating mission state
+        # concurrently with the main mission thread.
+        # shortcut: if a caller spins without send_goal in flight, abort
+        # reasons are not re-checked; Nav2-less stalls are handled by
+        # _settle_nav timeouts.
 
         self._spin_flag = False
 
@@ -314,71 +317,41 @@ class MissionSupervisor(Node):
     def _nav_abort_reason(self):
         """Non-None → cancel the in-flight NavigateToPose immediately."""
         if self._battery_empty():
+            if (
+                not self.battery_empty_fired
+                and self.state not in ("CHARGING", "DONE", "INIT")
+            ):
+                self.battery_empty_fired = True
+                self.get_logger().error(
+                    f"BATTERY EMPTY ({self.battery_pct:.1f}%) — cancelling goal, "
+                    "aborting nav this cycle"
+                )
             return "BATTERY_EMPTY"
-        if self._return_budget_exceeded():
-            return "RETURN_BUDGET"
-        if self._vel_chain_stalled():
-            return "VEL_STALL"
-        if self._nav_silent_stuck():
-            return "NAV_SILENT"
-        return None
-
-    def _watchdog_cb(self):
-        # While cleaning, if battery drops below threshold: cancel the
-        # in-flight goal so the mission loop can return to dock.
         if (
             self.state == "CLEANING"
             and not self.dock_seated
             and self.battery_pct <= self.low_threshold
             and not self.low_battery_fired
-            and self.goal_handle is not None
         ):
             self.low_battery_fired = True
             self.get_logger().warning(
                 f"LOW BATTERY ({self.battery_pct:.1f}%) — cancelling goal, "
                 "returning to dock"
             )
-            self.goal_handle.cancel_goal_async()
-
-        # Battery empty (any non-charging state): hard-cancel — do not keep
-        # burning 90 s nav timeouts at 0 %.
-        if (
-            self._battery_empty()
-            and not self.battery_empty_fired
-            and self.goal_handle is not None
-            and self.state not in ("CHARGING", "DONE", "INIT")
-        ):
-            self.battery_empty_fired = True
-            self.get_logger().error(
-                f"BATTERY EMPTY ({self.battery_pct:.1f}%) — cancelling goal, "
-                "aborting nav this cycle"
-            )
-            self.goal_handle.cancel_goal_async()
-
-        # Velocity chain dead while a goal is active.
-        if (
-            self.goal_handle is not None
-            and not self.vel_stall_fired
-            and self._vel_chain_stalled()
-        ):
-            self.vel_stall_fired = True
-            self.get_logger().error(
-                "VEL_CHAIN_STALL — /cmd_vel_nav live but /cmd_vel silent; "
-                "cancelling goal"
-            )
-            self.goal_handle.cancel_goal_async()
-
-        # RETURNING wall-clock budget: cancel so _recharge_cycle stops retrying.
-        if (
-            self.goal_handle is not None
-            and self.state == "RETURNING"
-            and self._return_budget_exceeded()
-        ):
-            self.get_logger().error(
-                f"RETURN BUDGET exceeded ({self.return_budget:.0f}s) — "
-                "cancelling goal"
-            )
-            self.goal_handle.cancel_goal_async()
+            return "LOW_BATTERY"
+        if self._return_budget_exceeded():
+            return "RETURN_BUDGET"
+        if self._vel_chain_stalled():
+            if not self.vel_stall_fired:
+                self.vel_stall_fired = True
+                self.get_logger().error(
+                    "VEL_CHAIN_STALL — /cmd_vel_nav live but /cmd_vel silent; "
+                    "cancelling goal"
+                )
+            return "VEL_STALL"
+        if self._nav_silent_stuck():
+            return "NAV_SILENT"
+        return None
 
     # -------------------------------------------------------------- helpers
     def _pose_msg(self, x, y, yaw, frame="map"):

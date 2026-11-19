@@ -141,15 +141,12 @@ class DockingController(Node):
             s = self.last_scan
         if s is None or len(s.ranges) == 0:
             return None
-        n = len(s.ranges)
-        inc = s.angle_increment
-        # index of the ray closest to angle 0
-        mid = int(round(-s.angle_min / inc))
-        sector = max(1, int(round(math.radians(self.sector_deg) / inc)))
+        sector_rad = math.radians(self.sector_deg)
         vals = []
-        for i in range(mid - sector, mid + sector + 1):
-            r = s.ranges[i % n]
-            if math.isfinite(r) and r > s.range_min:
+        for i, r in enumerate(s.ranges):
+            ang = s.angle_min + i * s.angle_increment
+            ang = math.atan2(math.sin(ang), math.cos(ang))
+            if abs(ang) <= sector_rad and math.isfinite(r) and r > s.range_min:
                 vals.append(r)
         return min(vals) if vals else None
 

@@ -33,8 +33,8 @@ def cell_value(grid, x, y):
     so callers can decide how to treat them.
     """
     info = grid.info
-    col = int((x - info.origin.position.x) / info.resolution)
-    row = int((y - info.origin.position.y) / info.resolution)
+    col = int(math.floor((x - info.origin.position.x) / info.resolution))
+    row = int(math.floor((y - info.origin.position.y) / info.resolution))
     if col < 0 or row < 0 or col >= info.width or row >= info.height:
         return None
     return grid.data[row * info.width + col]
