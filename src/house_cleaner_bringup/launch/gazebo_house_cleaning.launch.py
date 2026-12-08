@@ -17,6 +17,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.actions import IncludeLaunchDescription
+from launch.actions import OpaqueFunction
 from launch.actions import SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.conditions import UnlessCondition
@@ -108,12 +109,42 @@ def generate_launch_description():
         'GZ_SIM_SYSTEM_RESOURCE_PATH',
         os.path.join(tbg, 'models')
     )
-    # Software-rendering fallback (llvmpipe) — set externally if needed;
-    # default OFF so a real GPU is used when available.
-    set_env_libgl = SetEnvironmentVariable(
-        'LIBGL_ALWAYS_SOFTWARE',
-        LaunchConfiguration('libgl_software', default='0')
+    # Software-rendering fallback (llvmpipe). run_docker.sh decides this at
+    # launch time (GPU present -> 0, absent -> 1) and bakes it into the
+    # container env; a launch-argument default would clobber that decision.
+    # Verified 2026-12-08: forcing LIBGL_ALWAYS_SOFTWARE=0 in a GPU-less
+    # container wedges ogre2's headless render thread (Sensors "Waiting for
+    # init") -- /clock never flows, `create` never spawns, Nav2 waits on TF
+    # forever. So: inherit the environment's value verbatim, and only let
+    # libgl_software:=0/1 override when explicitly passed (non-empty).
+    libgl_arg = LaunchConfiguration('libgl_software', default='')
+    set_env_libgl = OpaqueFunction(
+        function=lambda ctx: [
+            SetEnvironmentVariable(
+                'LIBGL_ALWAYS_SOFTWARE',
+                ctx.launch_configurations.get('libgl_software', '')
+                or os.environ.get('LIBGL_ALWAYS_SOFTWARE', ''),
+            )
+        ] if libgl_arg.perform(ctx) else [],
     )
+
+    # gz-transport isolation. With --network host, gz-transport's multicast
+    # discovery can livelock the server (ruby wrapper spinning ~50% CPU,
+    # world names never served, `create` polling forever) -- verified twice
+    # on CachyOS/Docker 29.  Pinning discovery to loopback and giving the
+    # stack its own partition makes `gz sim`, the bridge, and `create`
+    # agree on one vantage point. Only set when unset, so an operator's
+    # explicit GZ_IP/GZ_PARTITION always wins.
+    def _gz_env(ctx):
+        actions = []
+        if not os.environ.get('GZ_IP'):
+            actions.append(SetEnvironmentVariable('GZ_IP', '127.0.0.1'))
+        if not os.environ.get('GZ_PARTITION'):
+            actions.append(
+                SetEnvironmentVariable('GZ_PARTITION', 'house_cleaner'))
+        return actions
+
+    set_env_gz_transport = OpaqueFunction(function=_gz_env)
 
     ld = LaunchDescription()
     ld.add_action(DeclareLaunchArgument(
@@ -130,12 +161,13 @@ def generate_launch_description():
     ld.add_action(DeclareLaunchArgument(
         'y_pose', default_value='0.0', description='Spawn y (m)'))
     ld.add_action(DeclareLaunchArgument(
-        'libgl_software', default_value='0',
-        description='Force Mesa llvmpipe software rendering (1=yes, 0=auto)'))
+        'libgl_software', default_value='',
+        description='Force Mesa llvmpipe (1=yes, 0=no); empty = inherit env (run_docker.sh auto-detect)'))
 
     ld.add_action(set_env_resources)
     ld.add_action(set_env_model)
     ld.add_action(set_env_libgl)
+    ld.add_action(set_env_gz_transport)
     ld.add_action(gzserver_cmd)
     ld.add_action(gzheadless_cmd)
     ld.add_action(robot_state_publisher_cmd)
