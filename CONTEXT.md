@@ -973,3 +973,38 @@ stack boot (in progress at time of writing). Next: build
 `house_cleaner:jazzy`, boot headless, check `/battery_state`, Nav2
 lifecycle marker, Foxglove 101 handshake; fix whatever the boot
 surfaces, then branch `feat/warehouse-amr-rfid`.
+
+### 2026-12-08 (cont.) — Warehouse AMR branch (feat/warehouse-amr-rfid, local only)
+
+Branched from verified `main` (59860f8). Local branches only per user
+decision; nothing pushed to origin.
+
+What the AMR branch adds (3 commits: d000718, 99d56e6, 7ffc88d):
+
+* `house_cleaner_msgs`: `RfidTag` (expected+observed SKU per read),
+  `InventoryRecord` (pose-correlated observation), `ScanStation` srv.
+* New package `house_cleaner_warehouse`:
+  - pure `stations.py` (validation, shelf/dock keep-outs, NN tour with
+    same-stop face grouping) and `inventory.py` (correlate/dedup/SKU
+    match) — unit-tested in `test_warehouse.py`, no ROS needed;
+  - `warehouse_rfid_sim`: geometric UHF reader sim, publishes
+    `/rfid/readings`, answers `/scan_station` for tags within range of
+    the robot pose (TF map->base_footprint). Swappable for a real
+    reader driver on the identical contract;
+  - `warehouse_inspector`: station tour via NavigateToPose, RFID sweep
+    per station, publishes `/warehouse/inventory`, reuses the proven
+    dock/charge cycle and `watchdog_decision` abort logic.
+* `worlds/warehouse_room.world`: 12x8 m hall, two 6x0.8 m shelf rows at
+  y=+/-1.2, pallet stacks, NE charging dock at (5.0, 3.75) built like
+  the house dock. `launch/warehouse_cleaning.launch.py` includes the
+  identical Gazebo/SLAM/Nav2/battery/dock stack; only world + mission
+  nodes differ. Dock defaults: dock_x=5.0, dock_y=3.75, yaw=pi/2.
+
+Deliberate sim tripwire: tag E280008 at station C-N2 expects SKU-001
+but reads SKU-999, so every warehouse run exercises the mismatch path.
+
+Verified so far (host-side, no Gazebo): py_compile clean; unit tests
+pass; shipped stations.yaml/warehouse_tags.yaml cross-validated
+(12 stations valid, 9 tags reference known stations); world/package
+XML well-formed. Pending: full headless boot of both house and
+warehouse stacks in Docker (image build in progress).
