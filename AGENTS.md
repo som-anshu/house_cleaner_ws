@@ -65,6 +65,16 @@ Run everything from the repo root.
 - Validate Python edits: `python3 -m py_compile <file>`, and relink if needed.
   Code is symlinked via `--symlink-install`, so no colcon rebuild for
   `.py`/`.yaml` edits.
+- **Static checks + unit tests (host-side, no ROS needed):**
+  `make lint` (ruff via `uv tool run`, config in `ruff.toml` — targets bug
+  classes: dead imports, blind `except`, loop-closure traps, NaN
+  self-comparison; formatting is deliberately not enforced) and
+  `make test` (pure-logic suites in `house_cleaner_core/test_core.py` +
+  `house_cleaner_warehouse/test_warehouse.py`, plus `py_compile` on every
+  Python file). Run both before committing any `.py` change; a failing
+  lint/test is a stop sign, not a suggestion. Pure logic belongs in
+  `house_cleaner_core` (ROS-free) so it lands here; ROS-coupled nodes stay
+  thin wrappers over it.
 
 ### Environment variables that matter
 

@@ -1062,3 +1062,40 @@ origin by 16), feat/warehouse-amr-rfid kept at 223aeca for reference.
 Run it: `./run_all.sh` (house, GUI) or
 `docker run ... house_cleaner:jazzy --launch house_cleaner_bringup
 warehouse_cleaning.launch.py mode:=sim headless:=true` (warehouse).
+
+### 2026-12-09 — Code-quality pass: ruff lint, bug-class fixes, dedup refactor
+
+Baseline audit (ruff via `uv tool run`, no global installs): 76 findings.
+Added `ruff.toml` (bug classes only — F/I/B/BLE/SIM/UP/PLR0124/PLC0415/
+RUF100; formatting deliberately unenforced) + `make lint` / `make test`
+(host-side pure-logic suites + py_compile on every .py). Documented in
+AGENTS.md: run both before committing any .py change; pure logic goes in
+house_cleaner_core so it is covered here.
+
+Fixed beyond the auto-fixes (each verified: make lint clean, make test ok):
+- PLR0124 `pct != pct` NaN check in battery_monitor — self-comparison of
+  a float is always False for non-NaN and unreliable; replaced with
+  math.isnan (the house supervisor/inspector already used isfinite).
+- B023 loop-variable closure in warehouse stations.build_tour — bound
+  cx/cy/last_xy via default-arg snapshot.
+- BLE001 blind `except Exception` on all three TF lookups (supervisor,
+  inspector, rfid_sim) — narrowed to tf2 TransformException with a debug
+  log, so frame-name bugs stay visible instead of reading as "no pose".
+- cancel_nav.py: GoalInfo import hoisted to module level; blind excepts
+  narrowed and the silent pass now logs.
+- SIM102 collapsible-if folds (semantics-identical), SIM105 suppress(),
+  %-format -> f-string (diag_stuck, geometry), F841 dead `headless`
+  binding in gazebo launch, PLC0415 inline import in docking_controller
+  hoisted.
+- Refactor: warehouse exploration + tour now share `_drive_to()` (one
+  retry/abort policy); exploration's double robot_pose_map() call
+  collapsed to one.
+- Dead code: docking_controller.sleep_for_clock (zero callers) removed.
+  odom_ground_truth.py KEPT deliberately: its launch-file block records
+  a measured negative result (gz bridge discards pose names) — that's
+  knowledge, not dead weight.
+
+Runtime regression after touching 20 files: house stack headless READY
+45 s, goals 1-3 done, battery 95.2%, no tracebacks. Warehouse steer/
+creep path unchanged since its verified run except the shared
+docking-controller import hoist (py_compile + lint clean).
