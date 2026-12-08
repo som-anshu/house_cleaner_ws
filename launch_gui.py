@@ -10,8 +10,12 @@ Handles:
   * Emergency stop
 
 Usage:
-  python3 ~/dev/launch_gui.py            # GUI mode
-  python3 ~/dev/launch_gui.py --cli      # CLI mode (headless)
+  python3 launch_gui.py            # GUI mode
+  python3 launch_gui.py --cli      # CLI mode (headless)
+
+Portable by design (see AGENTS.md): the workspace root is this file's own
+directory and the ROS distro is detected from /opt/ros -- nothing here
+hardcodes a username, workspace location or distro.
 """
 
 import tkinter as tk
@@ -26,14 +30,31 @@ import signal
 # ============================================================================
 # Configuration
 # ============================================================================
-WS_PATH = os.path.expanduser("~/dev/house_cleaner_ws")
-ROS_SETUP = "/opt/ros/lyrical/setup.bash"
+WS_PATH = os.path.dirname(os.path.abspath(__file__))
+
+
+def _detect_distro():
+    """Honour ROS_DISTRO, else first installed distro under /opt/ros."""
+    env = os.environ.get("ROS_DISTRO")
+    if env and os.path.isfile(f"/opt/ros/{env}/setup.bash"):
+        return env
+    try:
+        for name in sorted(os.listdir("/opt/ros")):
+            if os.path.isfile(f"/opt/ros/{name}/setup.bash"):
+                return name
+    except OSError:
+        pass
+    return env or "jazzy"
+
+
+ROS_DISTRO = os.environ.get("ROS_DISTRO") or _detect_distro()
+ROS_SETUP = f"/opt/ros/{ROS_DISTRO}/setup.bash"
 WS_SETUP = f"{WS_PATH}/install/setup.bash"
 REQUIRED_PKGS = [
-    "ros-lyrical-turtlebot3-gazebo",
-    "ros-lyrical-slam-toolbox",
-    "ros-lyrical-nav2-bringup",
-    "ros-lyrical-foxglove-bridge",
+    f"ros-{ROS_DISTRO}-turtlebot3-gazebo",
+    f"ros-{ROS_DISTRO}-slam-toolbox",
+    f"ros-{ROS_DISTRO}-nav2-bringup",
+    f"ros-{ROS_DISTRO}-foxglove-bridge",
 ]
 REQUIRED_TOPICS = ["/scan", "/odom", "/map", "/cmd_vel", "/battery_state"]
 REQUIRED_ACTIONS = ["/navigate_to_pose", "/follow_path"]
@@ -52,7 +73,12 @@ NAV2_LIFECYCLE_NODES = [
 # ============================================================================
 def run_ros_cmd(cmd, timeout=10):
     """Run a ROS command with proper environment sourcing."""
-    full = f"export TURTLEBOT3_MODEL=burger && source {WS_SETUP} && {cmd}"
+    # WS_SETUP chains to ROS_SETUP itself, but source both so a missing
+    # workspace install still leaves a usable ROS env for the check.
+    full = (
+        f"export TURTLEBOT3_MODEL=burger ROS_DISTRO={ROS_DISTRO} && "
+        f"source {ROS_SETUP} && source {WS_SETUP} && {cmd}"
+    )
     try:
         result = subprocess.run(
             full, shell=True, executable="/bin/bash",
