@@ -928,3 +928,48 @@ authentication to get wrong. X11 is the fallback.
 
 
 
+
+### 2026-12-08 — Bug audit + portability fixes (CachyOS host, no native ROS)
+
+Environment: CachyOS (Arch-based), no `/opt/ros`, no native `ros2`/`colcon`.
+Docker 29.10.1 present, user in `docker` group. Host `python3` is 3.14.
+Verified the stack must run via Docker (Jazzy image); `ros:jazzy-ros-base`
+publishes/exists on Docker Hub, `lyrical` exists too but Jazzy is the
+proven configuration used by the existing cached `osrf/ros:jazzy-desktop`.
+
+Bugs found (all fixed, one commit each, `main` local ahead of origin by 6):
+
+1. `launch_gui.py` hardcoded `~/dev/house_cleaner_ws` and
+   `/opt/ros/lyrical/...` plus lyrical apt package names — broke every
+   clone outside the author's machine. Now resolves workspace root from
+   `__file__` and distro from `ROS_DISTRO`/`/opt/ros` detection.
+2. `docker-compose.yml` bind-mounted `/home/koko/dev/house_cleaner_ws`,
+   defaulted to lyrical, and force-enabled an NVIDIA GPU reservation
+   (fails on hosts without nvidia-container-toolkit). Now `${PWD}`,
+   jazzy default, GPU block commented/optional.
+3. `house_cleaner.desktop` Exec pointed at `/home/koko/dev/...`. Now `%k`.
+4. `src/house_cleaner_mission/test/fake_sim.py` used `rclpy` without
+   importing it (NameError on the documented standalone run). Import added.
+5. `ros-distro.sh` unknown-OS fallback chose `lyrical`; changed to `jazzy`.
+   `Dockerfile` default `ARG ROS_DISTRO` lyrical → jazzy.
+6. `run_docker.sh` wrote `/tmp/opencode/xn.txt` before ever creating
+   `/tmp/opencode` (fails on fresh `/tmp`). `mkdir -p` added.
+
+Testability seam (behaviour-preserving refactor, merged via
+`fix/testability-seam`):
+
+* Stall/abort predicates (`battery_empty`, `vel_chain_stalled`,
+  `nav_silent_stuck`, `return_budget_exceeded`, `nav_abort_reason`)
+  extracted from `mission_supervisor.py` into the pure module
+  `house_cleaner_core.watchdog_decision`; the supervisor now only
+  gathers live state and latches one-shot log flags.
+* Covered by `src/house_cleaner_core/test_core.py` (no ROS needed):
+  `PYTHONPATH=src/house_cleaner_core python3 test_core.py` → `ok`,
+  including vel-chain/nav-silent/battery-empty/priority cases.
+* `python3 -m py_compile` passes on all touched Python files.
+
+Not yet verified on this host: full Docker image build + headless
+stack boot (in progress at time of writing). Next: build
+`house_cleaner:jazzy`, boot headless, check `/battery_state`, Nav2
+lifecycle marker, Foxglove 101 handshake; fix whatever the boot
+surfaces, then branch `feat/warehouse-amr-rfid`.
