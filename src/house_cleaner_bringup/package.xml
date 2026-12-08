@@ -50,6 +50,9 @@
   <exec_depend>foxglove_bridge</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>
 
+  <!-- Warehouse AMR variant (feat/warehouse-amr-rfid) -->
+  <exec_depend>house_cleaner_warehouse</exec_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

@@ -15,6 +15,7 @@ from house_cleaner_core.watchdog_decision import (
     return_budget_exceeded,
     vel_chain_stalled,
 )
+from house_cleaner_core.dock_steer import steer_toward_face, pick_face_rays
 
 
 class _Grid:
@@ -134,6 +135,55 @@ def test_nav_abort_reason_priority():
     ) == "RETURN_BUDGET"
 
 
+class _Scan:
+    """Minimal LaserScan double: 360 rays, 1 deg steps, angle_min=-pi."""
+
+    def __init__(self, ranges):
+        self.angle_min = -math.pi
+        self.angle_increment = math.pi / 180.0
+        self.ranges = ranges
+        self.range_min = 0.12
+
+
+def _wall_scan(face_center_deg, dist=0.5, half_width_deg=25):
+    """Scan of a flat face `dist` m ahead, centred at bearing
+    `face_center_deg` (0 = straight ahead).  Rays hitting the face get
+    dist/cos(deviation); everything else reads far."""
+    ranges = [10.0] * 360
+    for i in range(360):
+        ang_deg = -180 + i
+        dev = math.radians(ang_deg - face_center_deg)
+        if abs(ang_deg - face_center_deg) <= half_width_deg:
+            ranges[i] = dist / math.cos(dev)
+    return _Scan(ranges)
+
+
+def test_steer_centred_is_zero():
+    wz = steer_toward_face(_wall_scan(0))
+    assert abs(wz) < 1e-9, wz
+
+
+def test_steer_turns_toward_offset_face():
+    assert steer_toward_face(_wall_scan(20)) > 0.05   # face left -> turn left
+    assert steer_toward_face(_wall_scan(-20)) < -0.05  # face right -> turn right
+
+
+def test_steer_no_face_is_zero():
+    assert steer_toward_face(_Scan([10.0] * 360)) == 0.0
+    assert steer_toward_face(_Scan([])) == 0.0
+
+
+def test_steer_clamped():
+    wz = steer_toward_face(_wall_scan(40))
+    assert wz <= 0.15
+
+
+def test_pick_face_rays_filters():
+    rays = pick_face_rays(_wall_scan(0, dist=0.5))
+    assert rays and rays[0][1] < 0.6
+    assert all(0.08 <= r <= 1.5 for _, r in rays)
+
+
 if __name__ == "__main__":
     test_cell_value_flooring()
     test_clamp()
@@ -144,4 +194,9 @@ if __name__ == "__main__":
     test_nav_silent_stuck()
     test_return_budget_exceeded()
     test_nav_abort_reason_priority()
+    test_steer_centred_is_zero()
+    test_steer_turns_toward_offset_face()
+    test_steer_no_face_is_zero()
+    test_steer_clamped()
+    test_pick_face_rays_filters()
     print("ok")

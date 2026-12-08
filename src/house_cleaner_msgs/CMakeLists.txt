@@ -10,7 +10,10 @@ find_package(geometry_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   msg/DockCommand.msg
   msg/DockState.msg
+  msg/RfidTag.msg
+  msg/InventoryRecord.msg
   srv/CreepToDock.srv
+  srv/ScanStation.srv
   DEPENDENCIES std_msgs sensor_msgs geometry_msgs
 )
 

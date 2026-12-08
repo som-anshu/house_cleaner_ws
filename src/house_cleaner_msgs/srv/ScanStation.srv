@@ -1,0 +1,11 @@
+# ScanStation.srv — ask the RFID reader for a fresh inventory sweep.
+#
+# The warehouse inspector calls this at each station after arriving.
+# The reader (sim or HW) returns the tags it can currently see; the
+# inspector correlates them with its pose and publishes InventoryRecord
+# for each.  Empty response = no tags in range (logged, not fatal).
+
+---
+RfidTag[] tags_seen
+bool reader_ok
+string message

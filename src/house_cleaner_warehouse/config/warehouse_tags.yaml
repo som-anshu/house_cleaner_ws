@@ -1,0 +1,19 @@
+# Simulated UHF RFID tag population for the warehouse world.
+#
+# Each entry is one physical tag on one shelf face.  The sim reader
+# (warehouse_rfid_sim) only "sees" tags whose station stop pose is
+# within range_m of the robot when a ScanStation sweep is requested --
+# mirroring a real reader's RF footprint.  SKU-001 tags are correctly
+# stocked (expected == observed); SKU-999 at C-N2 is deliberately
+# mis-stocked (tag says SKU-999, WMS manifest expects SKU-001) so the
+# inspector's mismatch path is exercised in every sim run.
+tags:
+  - {tag_id: "E280001", station_id: "A-S1", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280002", station_id: "A-S2", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280003", station_id: "A-S3", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280004", station_id: "B-S1", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280005", station_id: "B-S3", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280006", station_id: "B-S5", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280007", station_id: "C-N1", expected_sku: "SKU-001", observed_sku: "SKU-001"}
+  - {tag_id: "E280008", station_id: "C-N2", expected_sku: "SKU-001", observed_sku: "SKU-999"}
+  - {tag_id: "E280009", station_id: "C-N3", expected_sku: "SKU-001", observed_sku: "SKU-001"}

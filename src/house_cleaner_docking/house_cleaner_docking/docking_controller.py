@@ -45,6 +45,7 @@ from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
 from house_cleaner_msgs.srv import CreepToDock
+from house_cleaner_core.dock_steer import steer_toward_face
 
 
 class DockingController(Node):
@@ -226,6 +227,13 @@ class DockingController(Node):
                 cmd.linear.x = min(self.creep_speed, max(0.0, fwd - 0.10))
             else:
                 cmd.linear.x = self.creep_speed
+            # Scan-guided steering: blind-straight creeping parallels the
+            # dock face under any yaw error (constant front clearance,
+            # every attempt times out) -- steer onto the face centre.
+            with self._lock:
+                scan = self.last_scan
+            if scan is not None and cmd.linear.x > 0:
+                cmd.angular.z = steer_toward_face(scan)
             self.cmd_vel_pub.publish(cmd)
 
         self.stop()
