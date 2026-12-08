@@ -162,10 +162,6 @@ class DockingController(Node):
         while self.get_clock().now() < end and rclpy.ok():
             time.sleep(0.05)
 
-    def sleep_for_clock(self, seconds):
-        """Blocking sleep that advances with sim time (rclpy interop)."""
-        self._sleep_blocking(seconds)
-
     # ------------------------------------------------------------ creep/undock
     def creep_to_dock_once(self):
         """Single creep pass; returns (seated, front_clearance)."""
