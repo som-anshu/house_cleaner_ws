@@ -60,6 +60,13 @@ from house_cleaner_core.geometry import (
     revalidate_goal,
     cell_value,
 )
+from house_cleaner_core.watchdog_decision import (
+    battery_empty as _battery_empty_pure,
+    nav_abort_reason as _nav_abort_reason_pure,
+    nav_silent_stuck as _nav_silent_stuck_pure,
+    return_budget_exceeded as _return_budget_exceeded_pure,
+    vel_chain_stalled as _vel_chain_stalled_pure,
+)
 
 # Room interior (world == initial map frame; matches house_room.world walls).
 # Used only as a fallback when the SLAM map window is degenerate.
@@ -255,68 +262,55 @@ class MissionSupervisor(Node):
         self.last_costmap = msg
 
     def _battery_empty(self):
-        return (
-            self.battery_pct <= self.battery_critical
-            and not self.dock_seated
+        return _battery_empty_pure(
+            self.battery_pct, self.battery_critical, self.dock_seated
         )
 
+    # Stall/abort predicates live in house_cleaner_core.watchdog_decision
+    # (pure Python, unit-tested in test_core.py).  The wrappers below only
+    # gather live node state and latch the one-shot log flags.
     def _vel_chain_stalled(self):
-        """True when controller is commanding but final /cmd_vel is silent.
-
-        Detects the Sep 23 case: /cmd_vel_nav live with v>0 while
-        collision_monitor/smoother never publishes /cmd_vel (host starvation
-        or a dead monitor) and the robot stays put.
-
-        ``mission.stall_hold`` (default 8 s) gates the /cmd_vel age so
-        multi-second blips under host load do not cancel healthy goals.
-        """
-        now = time.monotonic()
-        if self.last_cmd_nav_rx is None:
-            return False
-        # Controller must have spoken recently and be asking for motion.
-        if now - self.last_cmd_nav_rx > 1.5:
-            return False
-        if self.cmd_nav_speed < 0.02:
-            return False
-        out_age = (
-            1e9
-            if self.last_cmd_out_rx is None
-            else now - self.last_cmd_out_rx
+        return _vel_chain_stalled_pure(
+            now=time.monotonic(),
+            last_cmd_nav_rx=self.last_cmd_nav_rx,
+            cmd_nav_speed=self.cmd_nav_speed,
+            last_cmd_out_rx=self.last_cmd_out_rx,
+            speed=self.speed,
+            stall_hold=self.stall_hold,
         )
-        # Final cmd silent long enough while nav wants motion and robot is
-        # not moving.
-        return out_age > self.stall_hold and self.speed < 0.02
 
     def _nav_silent_stuck(self):
-        """True when MPPI is alive but outputting stand-still for >= 15 s.
-
-        Catches the deterministic trap-cell freeze: valid plan, free local
-        costmap, controller publishing ~zero velocity, robot motionless.
-        Without this the supervisor burns the full goal timeout (45-90 s)
-        on a point the optimizer will never move from.
-        """
-        now = time.monotonic()
-        if self.last_cmd_nav_rx is None:
-            return False
-        # Controller silent entirely — different failure (chain death),
-        # handled by VEL_STALL / timeout paths.
-        if now - self.last_cmd_nav_rx > 1.5:
-            return False
-        if self.nav_quiet_since is None:
-            return False
-        if now - self.nav_quiet_since < 15.0:
-            return False
-        return self.speed < 0.02
+        return _nav_silent_stuck_pure(
+            now=time.monotonic(),
+            last_cmd_nav_rx=self.last_cmd_nav_rx,
+            nav_quiet_since=self.nav_quiet_since,
+            speed=self.speed,
+        )
 
     def _return_budget_exceeded(self):
-        return (
-            self.return_deadline is not None
-            and time.monotonic() > self.return_deadline
+        return _return_budget_exceeded_pure(
+            time.monotonic(), self.return_deadline
         )
 
     def _nav_abort_reason(self):
         """Non-None → cancel the in-flight NavigateToPose immediately."""
-        if self._battery_empty():
+        reason = _nav_abort_reason_pure(
+            now=time.monotonic(),
+            state=self.state,
+            battery_pct=self.battery_pct,
+            battery_critical=self.battery_critical,
+            low_threshold=self.low_threshold,
+            dock_seated=self.dock_seated,
+            return_deadline=self.return_deadline,
+            last_cmd_nav_rx=self.last_cmd_nav_rx,
+            cmd_nav_speed=self.cmd_nav_speed,
+            last_cmd_out_rx=self.last_cmd_out_rx,
+            speed=self.speed,
+            nav_quiet_since=self.nav_quiet_since,
+            stall_hold=self.stall_hold,
+            low_battery_fired=self.low_battery_fired,
+        )
+        if reason == "BATTERY_EMPTY":
             if (
                 not self.battery_empty_fired
                 and self.state not in ("CHARGING", "DONE", "INIT")
@@ -326,32 +320,20 @@ class MissionSupervisor(Node):
                     f"BATTERY EMPTY ({self.battery_pct:.1f}%) — cancelling goal, "
                     "aborting nav this cycle"
                 )
-            return "BATTERY_EMPTY"
-        if (
-            self.state == "CLEANING"
-            and not self.dock_seated
-            and self.battery_pct <= self.low_threshold
-            and not self.low_battery_fired
-        ):
+        elif reason == "LOW_BATTERY":
             self.low_battery_fired = True
             self.get_logger().warning(
                 f"LOW BATTERY ({self.battery_pct:.1f}%) — cancelling goal, "
                 "returning to dock"
             )
-            return "LOW_BATTERY"
-        if self._return_budget_exceeded():
-            return "RETURN_BUDGET"
-        if self._vel_chain_stalled():
+        elif reason == "VEL_STALL":
             if not self.vel_stall_fired:
                 self.vel_stall_fired = True
                 self.get_logger().error(
                     "VEL_CHAIN_STALL — /cmd_vel_nav live but /cmd_vel silent; "
                     "cancelling goal"
                 )
-            return "VEL_STALL"
-        if self._nav_silent_stuck():
-            return "NAV_SILENT"
-        return None
+        return reason
 
     # -------------------------------------------------------------- helpers
     def _pose_msg(self, x, y, yaw, frame="map"):
