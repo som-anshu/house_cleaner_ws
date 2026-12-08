@@ -36,9 +36,10 @@ from rclpy.qos import QoSProfile, QoSDurabilityPolicy, ReliabilityPolicy
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Twist
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Bool, Header
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from tf2_ros import Buffer, TransformListener
 from std_srvs.srv import Trigger
@@ -106,6 +107,22 @@ class WarehouseInspector(Node):
             InventoryRecord, "/warehouse/inventory", 10
         )
         self.create_subscription(Odometry, "/odom", self._odom_cb, 10)
+        self._map_seen = False
+        self._last_map = None
+
+        def _map_cb(msg):
+            self._map_seen = True
+            self._last_map = msg
+
+        self.create_subscription(
+            OccupancyGrid, "/map",
+            _map_cb,
+            QoSProfile(
+                depth=1,
+                durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+                reliability=ReliabilityPolicy.RELIABLE,
+            ),
+        )
         self.create_subscription(BatteryState, "/battery_state", self._battery_cb, 10)
         self.create_subscription(Twist, "/cmd_vel_nav", self._cmd_nav_cb, 10)
         self.create_subscription(Twist, "/cmd_vel", self._cmd_out_cb, 10)
@@ -297,7 +314,12 @@ class WarehouseInspector(Node):
             "expected_sku": t.expected_sku,
             "observed_sku": t.observed_sku,
         } for t in resp.tags_seen]
-        records = correlate(reads, self.robot_pose_map())
+        # De-duplicate against the whole tour: paired stations share one
+        # physical stop (B-S1/B-S2), so the second facing sweep re-reads
+        # the same tags -- one physical tag = one record per tour.
+        seen_ids = {r["tag_id"] for r in self.records}
+        records = [r for r in correlate(reads, self.robot_pose_map())
+                   if r["tag_id"] not in seen_ids]
         for rec in records:
             msg = InventoryRecord()
             msg.header.stamp = self.get_clock().now().to_msg()
@@ -339,18 +361,157 @@ class WarehouseInspector(Node):
             return False
         return future.result().success
 
+    def _goal_in_map_bounds(self, x, y):
+        """True when (x, y) lies inside the current SLAM map window.
+
+        Nav2's planner aborts with "Goal Coordinates ... outside bounds"
+        (err=204) for goals beyond the mapped window, so touring before
+        SLAM has grown to cover the aisles skips half the stations.  The
+        window only grows as the robot explores, hence the tour waits.
+        """
+        grid = self._last_map
+        if grid is None:
+            return False
+        info = grid.info
+        return (
+            info.origin.position.x <= x
+            <= info.origin.position.x + info.width * info.resolution
+            and info.origin.position.y <= y
+            <= info.origin.position.y + info.height * info.resolution
+        )
+
+    def _targets_in_bounds(self):
+        """All station stops plus every dock approach candidate in bounds?"""
+        ax, ay = self.dock[0], self.dock[1] - self.approach_back
+        targets = [(float(s["x"]), float(s["y"])) for s in self.stations]
+        targets += [
+            (ax, ay), (ax, ay + 0.30), (ax - 0.30, ay),
+            (ax + 0.30, ay), (ax, ay - 0.40),
+        ]
+        return all(self._goal_in_map_bounds(x, y) for x, y in targets)
+
+    def _wait_map_covers_tour(self, timeout=600.0):
+        """Wait until the SLAM window covers every station + the dock.
+
+        slam_toolbox sizes its window to the *scanned* area, and the
+        window does not grow while the robot sits still (verified
+        2026-12-08: after a full first tour the window was still
+        119x34 cells / 6x1.7 m around the spawn because the tour only
+        drove the centre aisle; the +/-2.4 m aisles and the dock stayed
+        "outside bounds", err=204).  So this is not a passive wait: it
+        drives the robot on a lawnmower exploration sweep (endpoints
+        pulled inside the current window, replanned every leg) until
+        every station + dock candidate is inside the mapped window or
+        the timeout expires.  Exploration reuses the same goals +
+        abort machinery as the tour proper.
+        """
+        start = time.monotonic()
+        last_log = 0.0
+        sweep_idx = 0
+        # Lawnmower sweep over the hall interior (matches stations.yaml
+        # aisle extents), pulled inside the live window each leg.
+        sweep = [
+            (0.0, -2.4), (2.0, -2.4), (2.0, 0.0), (2.0, 2.4),
+            (0.0, 2.4), (-2.0, 2.4), (-2.0, 0.0), (-2.0, -2.4),
+            (0.0, -2.4), (4.0, 2.4), (4.0, 0.0), (4.0, -1.0),
+        ]
+        while rclpy.ok() and (time.monotonic() - start) < timeout:
+            if self._targets_in_bounds():
+                self.get_logger().info("SLAM map covers tour + dock bounds.")
+                return True
+            if time.monotonic() - last_log > 15.0:
+                last_log = time.monotonic()
+                grid = self._last_map
+                if grid is not None:
+                    info = grid.info
+                    self.get_logger().info(
+                        f"Exploring to grow SLAM map to tour bounds "
+                        f"(window x[{info.origin.position.x:.1f},"
+                        f"{info.origin.position.x + info.width * info.resolution:.1f}] "
+                        f"y[{info.origin.position.y:.1f},"
+                        f"{info.origin.position.y + info.height * info.resolution:.1f}])"
+                    )
+            # Pick the next sweep waypoint; only send it when it lies
+            # inside the current window (planner needs in-bounds goals),
+            # otherwise advance -- driving toward a mapped edge is how
+            # the window grows.
+            sx, sy = sweep[sweep_idx % len(sweep)]
+            sweep_idx += 1
+            if not self._goal_in_map_bounds(sx, sy):
+                rclpy.spin_once(self, timeout_sec=0.5)
+                continue
+            yaw = math.atan2(sy - (self.robot_pose_map() or (0.0, 0.0))[1],
+                             sx - (self.robot_pose_map() or (0.0, 0.0))[0])
+            status, _err = self.send_goal(sx, sy, yaw, timeout=60.0)
+            if status in ("BATTERY_EMPTY", "RETURN_BUDGET"):
+                self.get_logger().error(f"Exploration aborted: {status}")
+                return False
+            rclpy.spin_once(self, timeout_sec=0.5)
+        self.get_logger().error(
+            f"SLAM map did not cover tour bounds within {timeout:.0f}s"
+        )
+        return False
+
+    def _wait_nav2_active(self, timeout=120.0):
+        """Gate the first goal on Nav2 lifecycle ACTIVE (id=3).
+
+        wait_for_server() succeeds as soon as bt_navigator spawns, while
+        it is still unconfigured -- the executor then REJECTs every goal
+        (verified 2026-12-08: C-N3/C-N2/C-N1/B-S1 all REJECTED before
+        activation, scans skipped).  Mirrors mission_supervisor: require
+        bt_navigator AND the velocity chain ACTIVE, plus a live /map.
+        """
+        nodes = ("/bt_navigator", "/velocity_smoother", "/collision_monitor")
+        clients = {}
+        pending = set(nodes)
+        deadline = self.get_clock().now() + Duration(seconds=timeout)
+        while self.get_clock().now() < deadline and (pending or not self._map_seen):
+            for name in list(pending):
+                client = clients.get(name)
+                if client is None:
+                    client = self.create_client(GetState, f"{name}/get_state")
+                    clients[name] = client
+                if not client.wait_for_service(timeout_sec=0.5):
+                    continue
+                future = client.call_async(GetState.Request())
+                rclpy.spin_until_future_complete(self, future, timeout_sec=5.0)
+                if future.done() and future.result() is not None:
+                    if future.result().current_state.id == 3:
+                        pending.discard(name)
+                        self.get_logger().info(f"{name} lifecycle ACTIVE.")
+            rclpy.spin_once(self, timeout_sec=0.5)
+        for client in clients.values():
+            client.destroy()
+        if not pending and self._map_seen:
+            self.get_logger().info("Nav2 lifecycle ACTIVE, /map live.")
+            return True
+        self.get_logger().error(
+            f"Still not ready after {timeout}s: pending={sorted(pending)} "
+            f"map_seen={self._map_seen}"
+        )
+        return False
+
     # ---------------------------------------------------------------- tour
     def run_tour(self):
         self.get_logger().info("Initializing warehouse inspection tour...")
         start = time.monotonic()
-        timeout = Duration(seconds=180.0)
-        while rclpy.ok() and (self.get_clock().now() - start) < timeout:
+        timeout = 180.0
+        while rclpy.ok() and (time.monotonic() - start) < timeout:
             if self.nav.wait_for_server(timeout_sec=0.5):
                 break
             rclpy.spin_once(self, timeout_sec=0.1)
         else:
             self.get_logger().error("No /navigate_to_pose server — aborting")
             return 1
+        if not self._wait_nav2_active(timeout=120.0):
+            self.get_logger().error("Nav2 never reached ACTIVE — aborting")
+            return 1
+        if not self._targets_in_bounds():
+            self.get_logger().info(
+                "SLAM window does not cover the tour yet — exploring first"
+            )
+            if not self._wait_map_covers_tour():
+                return 1
 
         pose = self.robot_pose_map() or (self.dock[0],
                                          self.dock[1] - self.approach_back, 0.0)
@@ -362,6 +523,7 @@ class WarehouseInspector(Node):
 
         self.state = "INSPECTING"
         visited = 0
+        skipped = []
         for name, x, y, yaw in tour:
             if self._battery_empty() and not self.dock_seated:
                 self.get_logger().error("Battery empty mid-tour — aborting")
@@ -385,10 +547,25 @@ class WarehouseInspector(Node):
                 return 3
             if self.low_battery_fired:
                 continue
+            # NAV_SILENT/TIMEOUT are usually transient (MPPI freeze under
+            # load, TF lag after a long drive): one settle + retry before
+            # giving up on a required station.  The house supervisor skips
+            # coverage cells outright; a warehouse station is not optional.
+            if status in ("NAV_SILENT", "TIMEOUT"):
+                self.get_logger().warning(
+                    f"Station {name} ({status}) — settling, one retry"
+                )
+                self._settle(3.0)
+                status, err = self.send_goal(x, y, yaw)
+                if status == "BATTERY_EMPTY":
+                    return 3
+                if self.low_battery_fired:
+                    continue
             if status != "SUCCEEDED":
                 self.get_logger().warning(
                     f"Station {name} ({status} err={err}) — skipping scan"
                 )
+                skipped.append(name)
                 continue
             self._settle(self.settle)
             self.call_scan()
@@ -398,6 +575,10 @@ class WarehouseInspector(Node):
             f"--- TOUR COMPLETE ({visited}/{len(tour)} scanned) "
             f"{summarize(self.records)} — returning to dock ---"
         )
+        if skipped:
+            self.get_logger().error(
+                f"Stations skipped (not scanned): {skipped}"
+            )
         docked = self._recharge_cycle(final_park=not self.loop)
         if self._battery_empty():
             return 3
@@ -406,7 +587,16 @@ class WarehouseInspector(Node):
             self.call_undock()
             self.records = []
             return self.run_tour()
-        return 0 if docked else 2
+        # Partial tour or failed dock is a FAILURE, not success: exit 1 so
+        # launch tooling/watchdogs see it (verified 2026-12-08: a tour that
+        # skipped C-N1..3 and failed to seat still exited 2 while claiming
+        # "TOUR COMPLETE" at INFO level).
+        if skipped or not docked:
+            self.get_logger().error(
+                f"Tour FAILED (skipped={skipped} docked={docked})"
+            )
+            return 1
+        return 0
 
     def _recharge_cycle(self, final_park=False):
         """Return to dock → creep → charge → undock/park (house contract)."""
