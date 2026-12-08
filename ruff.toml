@@ -1,0 +1,35 @@
+# Ruff configuration for house_cleaner_ws.
+#
+# Toolchain is run via `uv tool run ruff` / `make lint` (no global installs,
+# nothing baked into the robot image).  Rules chosen to catch *real* bugs
+# in this codebase's history (dead imports that hid NameErrors, blind
+# excepts swallowing TF failures, loop-variable closure traps), not style
+# churn.  Line-length and formatting are deliberately NOT enforced: the
+# ROS launch files are dense by design and reformatting them would bury
+# real diffs.
+target-version = "py312"
+
+[lint]
+select = [
+    "F",      # pyflakes: unused imports/vars, undefined names
+    "I",      # import sorting (I001) -- keeps diffs readable
+    "B",      # bugbear: B023 loop-closure trap, mutable defaults, etc.
+    "BLE",    # blind `except Exception` -- TF/scan failures must stay visible
+    "SIM",    # simplify: collapsible ifs, dead branches
+    "UP",     # pyupgrade: %-format -> f-strings, redundant int() casts
+    "PLR0124",  # name compared with itself (NaN check that never fires)
+    "PLC0415",  # import not at top of file
+    "RUF100",   # unused noqa directives
+]
+
+# ROS topics/service names and long-lived node code routinely spell these
+# out; flagging every magic value would be noise, not signal.
+ignore = [
+    "EXE001",   # shebang-but-not-executable: install layout already handles it
+]
+
+[lint.per-file-ignores]
+# test_*_core-style self-checks run as scripts, not pytest modules.
+"src/**/test_*.py" = ["F403", "F401"]
+# Tools are one-off PPT generators, not shipped robot code.
+"tools/**" = ["ALL"]

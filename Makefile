@@ -1,4 +1,4 @@
-.PHONY: help setup build launch start stop verify check logs monitor clean
+.PHONY: help setup build launch start stop verify check logs monitor clean lint test
 
 WS_PATH := $(shell pwd)
 # Distro comes from the same detection every other script uses.
@@ -68,3 +68,11 @@ monitor: ## Monitor robot motion
 clean: ## Clean build artifacts
 	rm -rf $(WS_PATH)/build $(WS_PATH)/install $(WS_PATH)/log
 	@echo "Cleaned build/, install/, log/"
+
+lint: ## Static checks (ruff via uv; config in ruff.toml)
+	uv tool run ruff check src launch_gui.py scripts
+
+test: ## Host-side unit tests (pure logic, no ROS/Gazebo needed)
+	PYTHONPATH=$(WS_PATH)/src/house_cleaner_core python3 $(WS_PATH)/src/house_cleaner_core/test_core.py
+	PYTHONPATH=$(WS_PATH)/src/house_cleaner_warehouse python3 $(WS_PATH)/src/house_cleaner_warehouse/test_warehouse.py
+	@find $(WS_PATH)/src -name '*.py' -exec python3 -m py_compile {} + && echo "py_compile OK"
