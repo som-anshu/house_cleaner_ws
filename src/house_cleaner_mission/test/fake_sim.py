@@ -37,6 +37,7 @@ ROS2 Topics Subscribed:
 Author: koko
 License: MIT
 """
+import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
