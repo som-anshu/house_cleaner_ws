@@ -1,0 +1,28 @@
+# Warehouse inspection stations (aisle stops).
+#
+# Room interior 12 x 8 m (x in [-6, 6], y in [-4, 4]).  Shelf rows are
+# 6.0 x 0.8 m bodies centred at (0, -1.2) and (0, +1.2); stations stand
+# in the aisles facing the shelf face they inspect:
+#   * south face of the south shelf  -> stand at y=-2.4 facing +y (yaw pi/2)
+#   * north face of the south shelf  -> stand at y= 0.0 facing -y (yaw -pi/2) [aisle between rows]
+#   * south face of the north shelf  -> same aisle, facing +y
+#   * north face of the north shelf  -> stand at y=+2.4 facing -y
+# Dock: centre (5.0, 3.75) on the north wall.  Spawn (0, 0) is on the
+# centreline between the rows, clear of both shelf bodies.
+#
+# Kept in sync with worlds/warehouse_room.world and stations.py
+# station_keepout_boxes() — validate_stations() rejects any goal that
+# lands inside a keep-out at startup.
+stations:
+  - {name: "A-S1", x: -2.0, y: -2.4, yaw: 1.57079632679}
+  - {name: "A-S2", x:  0.0, y: -2.4, yaw: 1.57079632679}
+  - {name: "A-S3", x:  2.0, y: -2.4, yaw: 1.57079632679}
+  - {name: "B-S1", x: -2.0, y:  0.0, yaw: -1.57079632679}
+  - {name: "B-S2", x: -2.0, y:  0.0, yaw: 1.57079632679}
+  - {name: "B-S3", x:  0.0, y:  0.0, yaw: -1.57079632679}
+  - {name: "B-S4", x:  0.0, y:  0.0, yaw: 1.57079632679}
+  - {name: "B-S5", x:  2.0, y:  0.0, yaw: -1.57079632679}
+  - {name: "B-S6", x:  2.0, y:  0.0, yaw: 1.57079632679}
+  - {name: "C-N1", x: -2.0, y:  2.4, yaw: -1.57079632679}
+  - {name: "C-N2", x:  0.0, y:  2.4, yaw: -1.57079632679}
+  - {name: "C-N3", x:  2.0, y:  2.4, yaw: -1.57079632679}
