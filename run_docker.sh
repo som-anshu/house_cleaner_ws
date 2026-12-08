@@ -172,6 +172,7 @@ if [ "$HEADLESS" = false ] && [ "$SHELL_MODE" = false ]; then
 
         WORK_COOKIE=""
         if [ -n "$XAUTH_SRC" ]; then
+            mkdir -p /tmp/opencode
             rm -f /tmp/xauth_docker; touch /tmp/xauth_docker
             # Prefer the entry for this display; fall back to any entry.
             xauth -f "$XAUTH_SRC" nlist ":${X_DISPLAY_NUM}" 2>/dev/null \
