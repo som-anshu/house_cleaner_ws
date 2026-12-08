@@ -64,7 +64,7 @@ else
             resolute)                          ROS_DISTRO="lyrical" ;;
             noble|plucky|questing|oracular)    ROS_DISTRO="jazzy"   ;;
             jammy)                             ROS_DISTRO="humble" ;;
-            *)                                 ROS_DISTRO="lyrical" ;;
+            *)                                 ROS_DISTRO="jazzy" ;;
         esac
         echo "WARNING: no ROS 2 installation found under /opt/ros." >&2
         echo "         Ubuntu codename: ${OS_CODENAME}. Assuming '${ROS_DISTRO}'." >&2

@@ -14,26 +14,27 @@
 
 services:
   house_cleaner:
-    image: house_cleaner:${ROS_DISTRO:-lyrical}
-    container_name: house_cleaner_${ROS_DISTRO:-lyrical}
+    image: house_cleaner:${ROS_DISTRO:-jazzy}
+    container_name: house_cleaner_${ROS_DISTRO:-jazzy}
     build:
       context: .
       args:
-        ROS_DISTRO: ${ROS_DISTRO:-lyrical}
+        ROS_DISTRO: ${ROS_DISTRO:-jazzy}
     network_mode: host          # DDS discovery is multicast; the bridge drops it
     ipc: host
     restart: unless-stopped
 
-    # GPU. Portable form; works with the Docker CLI plugin.
-    # Needs nvidia-container-toolkit installed on the host:
-    #   sudo apt install -y nvidia-container-toolkit && sudo nvidia-ctk runtime configure --runtime=docker
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # GPU (optional). Only takes effect with nvidia-container-toolkit on the
+    # host; without it, uncommenting would fail the container start. Kept
+    # commented so a plain `docker compose up` works on any machine --
+    # run_docker.sh does its own GPU detection and is the primary launcher.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
 
     environment:
       # GUI - Wayland (the native session type on Ubuntu). Whole runtime dir is
@@ -51,7 +52,7 @@ services:
 
       # ROS 2. Match the host ROS_DOMAIN_ID or the container and host become
       # two invisible systems.
-      - ROS_DISTRO=${ROS_DISTRO:-lyrical}
+      - ROS_DISTRO=${ROS_DISTRO:-jazzy}
       - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-30}
       - TURTLEBOT3_MODEL=${TURTLEBOT3_MODEL:-burger}
       - RCUTILS_COLORIZED_OUTPUT=1
@@ -69,9 +70,10 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix
 
       # Workspace. src/ is what matters; build/ install/ log/ regenerate inside
-      # the container. Mounted at the same absolute path so paths in configs
-      # and launch files still resolve.
-      - /home/koko/dev/house_cleaner_ws:/workspace
+      # the container. ${PWD} (the directory compose is run from) keeps this
+      # portable -- the old hardcoded /home/<user>/dev/... path broke any
+      # clone living elsewhere.
+      - ${PWD}:/workspace
 
       # X11 authorisation, only if the host actually has one. Commented out
       # because the X11 fallback works via `xhost +local:` on the host.

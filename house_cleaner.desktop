@@ -3,7 +3,9 @@ Version=1.0
 Type=Application
 Name=House Cleaner Robot
 Comment=Launch autonomous house cleaning robot simulation
-Exec=python3 /home/koko/dev/house_cleaner_ws/launch_gui.py
+# %k = directory containing this .desktop file, so Exec works from any clone
+# location instead of one developer's home directory.
+Exec=python3 /bin/sh -c 'exec python3 "%k/launch_gui.py"'
 Icon=applications-robotics
 Terminal=true
 Categories=Development;Robotics;Simulation;

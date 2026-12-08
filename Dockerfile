@@ -18,7 +18,7 @@
 #   humble  -> Gazebo Fortress (gz-sim 6)
 # =============================================================================
 
-ARG ROS_DISTRO=lyrical
+ARG ROS_DISTRO=jazzy
 FROM ros:${ROS_DISTRO}-ros-base
 
 ENV DEBIAN_FRONTEND=noninteractive
