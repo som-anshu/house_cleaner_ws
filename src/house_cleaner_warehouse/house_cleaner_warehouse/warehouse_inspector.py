@@ -440,9 +440,9 @@ class WarehouseInspector(Node):
             if not self._goal_in_map_bounds(sx, sy):
                 rclpy.spin_once(self, timeout_sec=0.5)
                 continue
-            yaw = math.atan2(sy - (self.robot_pose_map() or (0.0, 0.0))[1],
-                             sx - (self.robot_pose_map() or (0.0, 0.0))[0])
-            status, _err = self.send_goal(sx, sy, yaw, timeout=60.0)
+            pose = self.robot_pose_map() or (0.0, 0.0)
+            yaw = math.atan2(sy - pose[1], sx - pose[0])
+            status, _err = self._drive_to(sx, sy, yaw, "explore", timeout=60.0)
             if status in ("BATTERY_EMPTY", "RETURN_BUDGET"):
                 self.get_logger().error(f"Exploration aborted: {status}")
                 return False
@@ -490,6 +490,30 @@ class WarehouseInspector(Node):
             f"map_seen={self._map_seen}"
         )
         return False
+
+    def _drive_to(self, x, y, yaw, label, timeout=90.0):
+        """Drive to one pose with the tour's retry/abort semantics.
+
+        Shared by the exploration sweep and the station tour so both
+        handle transient failures identically:
+          * BATTERY_EMPTY / low-battery abort -> propagate immediately
+            (caller decides whether that is fatal or a recharge cycle);
+          * NAV_SILENT/TIMEOUT -> settle, retry exactly once;
+          * anything else non-SUCCEEDED -> returned as-is.
+
+        Returns ``(status, err)`` like ``send_goal``.  Callers own the
+        policy for what a final failure means.
+        """
+        status, err = self.send_goal(x, y, yaw, timeout=timeout)
+        if status == "BATTERY_EMPTY" or self.low_battery_fired:
+            return status, err
+        if status in ("NAV_SILENT", "TIMEOUT"):
+            self.get_logger().warning(
+                f"{label} ({status}) — settling, one retry"
+            )
+            self._settle(3.0)
+            status, err = self.send_goal(x, y, yaw, timeout=timeout)
+        return status, err
 
     # ---------------------------------------------------------------- tour
     def run_tour(self):
@@ -542,25 +566,13 @@ class WarehouseInspector(Node):
                     )
                     return 3
 
-            status, err = self.send_goal(x, y, yaw)
+            # _drive_to owns the retry policy (NAV_SILENT/TIMEOUT get one
+            # settle+retry); a required station is not an optional cell.
+            status, err = self._drive_to(x, y, yaw, f"Station {name}")
             if status == "BATTERY_EMPTY":
                 return 3
             if self.low_battery_fired:
                 continue
-            # NAV_SILENT/TIMEOUT are usually transient (MPPI freeze under
-            # load, TF lag after a long drive): one settle + retry before
-            # giving up on a required station.  The house supervisor skips
-            # coverage cells outright; a warehouse station is not optional.
-            if status in ("NAV_SILENT", "TIMEOUT"):
-                self.get_logger().warning(
-                    f"Station {name} ({status}) — settling, one retry"
-                )
-                self._settle(3.0)
-                status, err = self.send_goal(x, y, yaw)
-                if status == "BATTERY_EMPTY":
-                    return 3
-                if self.low_battery_fired:
-                    continue
             if status != "SUCCEEDED":
                 self.get_logger().warning(
                     f"Station {name} ({status} err={err}) — skipping scan"
