@@ -193,6 +193,13 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'velocity_topic': '/cmd_vel_nav',
+            # Warehouse hall is 12x8 m: the creep starts further from the
+            # dock face after a long tour and SLAM drift, so allow more
+            # travel + one extra attempt vs the house defaults (0.04 m/s
+            # x 45 s = 1.8 m range; verified 2026-12-08 a 30 s creep timed
+            # out at front=0.44 m from a drifted pose).
+            'creep.timeout': 45.0,
+            'creep.max_attempts': 3,
         }],
     )
 
