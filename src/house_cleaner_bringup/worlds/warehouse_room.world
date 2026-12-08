@@ -1,0 +1,275 @@
+<?xml version="1.0" ?>
+<!--
+  warehouse_room.world
+  Warehouse AMR demo world: 12 x 8 m hall (interior x in [-6, 6],
+  y in [-4, 4]) with two shelf rows and a charging dock on the
+  north-east wall.  Reuses the house world's proven plugin set,
+  physics, and dock construction; only the layout differs.
+
+  Shelf rows (6.0 x 0.8 x 1.8 m bodies centred on the x axis):
+    * south row centre (0, -1.2)  -> faces y=-1.6 (south) / y=-0.8 (north)
+    * north row centre (0, +1.2)  -> faces y=+0.8 (south) / y=+1.6 (north)
+  Aisles: south aisle y in [-4, -1.6], centre aisle y in [-0.8, 0.8]
+  (the tour drives it at y=0), north aisle y in [1.6, 4].  All aisles
+  are >= 1.6 m wide, far above Nav2's needs for a burger.
+
+  Charging dock: centre (5.0, 3.75) on the north wall, south face at
+  y = 3.625.  Same construction as house_room: 1.0 x 0.25 x 0.35 m body,
+  lidar-detectable south face, flush with the floor.  The robot docks
+  at (5.0, ~3.5) facing +y (yaw pi/2).  Dock defaults live in
+  warehouse_inspector (dock.x/dock.y/dock.yaw) and in the warehouse
+  launch file.
+
+  Station stops are declared in
+  house_cleaner_warehouse/config/stations.yaml and must stay in sync
+  with the shelf positions above.
+-->
+<sdf version="1.9">
+  <world name="warehouse_room">
+    <gravity>0 0 -9.8</gravity>
+
+    <physics name="default_physics" default="true" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- System plugins — must be declared explicitly (like the house world);
+         without them the sensors system never loads and IMU/lidar stay silent -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <scene>
+      <ambient>0.5 0.5 0.5</ambient>
+      <background>0.6 0.65 0.7</background>
+      <shadows>0</shadows>
+    </scene>
+
+    <light name="sun" type="directional">
+      <pose>0 0 3 0 0 0</pose>
+      <diffuse>1 1 1 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Floor: 12.4 x 8.4 m slab, top surface at z=0 -->
+    <model name="floor">
+      <static>true</static>
+      <link name="floor_link">
+        <collision name="floor_collision">
+          <geometry>
+            <box>
+              <size>12.4 8.4 0.2</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="floor_visual">
+          <geometry>
+            <box>
+              <size>12.4 8.4 0.2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.55 0.55 0.55 1</ambient>
+            <diffuse>0.65 0.65 0.65 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>0 0 -0.1 0 0 0</pose>
+    </model>
+
+    <!-- Walls: 0.2 m thick, 2.0 m high, interior 12.0 x 8.0 m -->
+    <!-- North wall (y=+4) -->
+    <model name="wall_north">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>12.4 0.2 2.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>12.4 0.2 2.0</size></box></geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>0 4.1 1.0 0 0 0</pose>
+    </model>
+
+    <!-- South wall (y=-4) -->
+    <model name="wall_south">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>12.4 0.2 2.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>12.4 0.2 2.0</size></box></geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>0 -4.1 1.0 0 0 0</pose>
+    </model>
+
+    <!-- East wall (x=+6) -->
+    <model name="wall_east">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 2.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 2.0</size></box></geometry>
+          <material>
+            <ambient>0.75 0.75 0.75 1</ambient>
+            <diffuse>0.75 0.75 0.75 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>6.1 0 1.0 0 0 0</pose>
+    </model>
+
+    <!-- West wall (x=-6) -->
+    <model name="wall_west">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.2 8.4 2.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.2 8.4 2.0</size></box></geometry>
+          <material>
+            <ambient>0.75 0.75 0.75 1</ambient>
+            <diffuse>0.75 0.75 0.75 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>-6.1 0 1.0 0 0 0</pose>
+    </model>
+
+    <!-- ============ Shelf rows ============ -->
+    <!-- Rack bodies: 6.0 x 0.8 x 1.8 m.  Orange uprights / grey decks are
+         visual only; the collision box is the single racking body the
+         laser and Nav2 see. -->
+
+    <model name="shelf_south">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>6.0 0.8 1.8</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>6.0 0.8 1.8</size></box></geometry>
+          <material>
+            <ambient>0.45 0.45 0.48 1</ambient>
+            <diffuse>0.55 0.55 0.58 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>0 -1.2 0.9 0 0 0</pose>
+    </model>
+
+    <model name="shelf_north">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>6.0 0.8 1.8</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>6.0 0.8 1.8</size></box></geometry>
+          <material>
+            <ambient>0.45 0.45 0.48 1</ambient>
+            <diffuse>0.55 0.55 0.58 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>0 1.2 0.9 0 0 0</pose>
+    </model>
+
+    <!-- Pallet stacks in the staging corners (flavor obstacles, kept
+         clear of every aisle and of the dock approach corridor). -->
+    <model name="pallets_west">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.2 1.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.2 1.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.5 0.38 0.2 1</ambient>
+            <diffuse>0.6 0.46 0.25 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>-5.0 -3.2 0.5 0 0 0</pose>
+    </model>
+
+    <model name="pallets_east">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>1.2 1.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.2 1.2 1.0</size></box></geometry>
+          <material>
+            <ambient>0.5 0.38 0.2 1</ambient>
+            <diffuse>0.6 0.46 0.25 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <pose>5.0 -3.2 0.5 0 0 0</pose>
+    </model>
+
+    <!-- ============ Charging dock (north-east wall) ============ -->
+    <!-- Body box 1.0 x 0.25 x 0.35, sitting ON the floor (z=0):
+         - lidar plane at z=0.172 hits the south face -> laser-detectable
+         - body flush with the floor -> robot cannot pass underneath
+         - 1.0 m wide face absorbs Nav2's arrival tolerance
+         South face at y = 3.625. Emissive strip is the contact plate.
+         Dock centre (5.0, 3.75); matches warehouse_inspector defaults. -->
+    <model name="charging_dock">
+      <static>true</static>
+      <link name="dock_link">
+        <collision name="dock_collision">
+          <geometry><box><size>1.0 0.25 0.35</size></box></geometry>
+        </collision>
+        <visual name="dock_visual">
+          <geometry><box><size>1.0 0.25 0.35</size></box></geometry>
+          <material>
+            <ambient>0.15 0.15 0.55 1</ambient>
+            <diffuse>0.2 0.2 0.75 1</diffuse>
+          </material>
+        </visual>
+        <visual name="strip_visual">
+          <pose>0 -0.13 0.1 0 0 0</pose>
+          <geometry><box><size>0.9 0.02 0.12</size></box></geometry>
+          <material>
+            <ambient>1 0.8 0.1 1</ambient>
+            <diffuse>1 0.85 0.1 1</diffuse>
+            <emissive>1 0.8 0.1 1</emissive>
+          </material>
+        </visual>
+      </link>
+      <pose>5.0 3.75 0.0 0 0 0</pose>
+    </model>
+
+  </world>
+</sdf>
