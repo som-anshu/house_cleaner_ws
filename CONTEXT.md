@@ -1008,3 +1008,57 @@ pass; shipped stations.yaml/warehouse_tags.yaml cross-validated
 (12 stations valid, 9 tags reference known stations); world/package
 XML well-formed. Pending: full headless boot of both house and
 warehouse stacks in Docker (image build in progress).
+
+### 2026-12-09 — Headless verification complete (house + warehouse), AMR merged to main
+
+Image `house_cleaner:jazzy` builds clean (7 packages). Both stacks
+verified headless on CachyOS/Docker 29 with NO manual env overrides:
+
+**Boot bugs found & fixed (b13cfdb, gazebo_house_cleaning.launch.py):**
+1. Launch forced `LIBGL_ALWAYS_SOFTWARE=0`, clobbering run_docker.sh's
+   GPU auto-detect; in a GPU-less container ogre2's Sensors render
+   thread wedged ("Waiting for init") — /clock never flowed.
+   Fix: inherit env verbatim; `libgl_software:=0/1` still overrides.
+2. gz-transport multicast discovery livelocked `gz sim` under
+   `--network host` (ruby wrapper spinning, `create` polling forever).
+   Fix: default `GZ_IP=127.0.0.1` + `GZ_PARTITION=house_cleaner` when
+   unset (operator values always win).
+
+**House stack (main):** READY ~55 s, MISSION START, coverage goals
+progress (1/9 done, retry path exercised), odom moving, battery
+draining 100→96.6%, Foxglove handshake HTTP 101. Re-verified after
+the AMR merge with the steered creep in place — no regression.
+
+**Warehouse stack (feat/warehouse-amr-rfid → merged to main 5ce95e7):**
+Bugs found by booting, fixed in 8928a9a/8aace1c/223aeca:
+- inspector crashed at startup (`Time - float` TypeError in run_tour);
+- goals fired before Nav2 activation (REJECTED) and outside the SLAM
+  window (err=204): slam_toolbox starts 6x1.7 m around spawn in the
+  12x8 m hall and does NOT grow while stationary. Inspector now gates
+  on lifecycle ACTIVE + live /map, then runs a lawnmower exploration
+  sweep until every station + dock candidate is inside the window
+  (~5.5 min), then tours;
+- paired-face stations double-counted tags: tour-wide dedup added;
+- NAV_SILENT on C-N stations: settle+retry (required stations are not
+  optional coverage cells); partial tour/failed dock now exits 1 with
+  a FAILED line instead of INFO "TOUR COMPLETE" + exit 2;
+- dock creep timed out at front=0.43-0.44 m on every pass (blind-
+  straight driving paralleling the dock face under yaw drift):
+  scan-guided steering added to the shared docking_controller —
+  pure `house_cleaner_core.dock_steer.steer_toward_face`, clamped
+  0.15 rad/s, deadband 3deg, unit-tested; warehouse launch also raises
+  creep.timeout to 45 s / attempts to 3.
+
+**Final warehouse run (all verified in logs):** exploration grew the
+map to full bounds → 12/12 stations scanned, 9 unique tags,
+`[MISMATCH] C-N2 tag E280008 expected=SKU-001 observed=SKU-999` (the
+deliberate mis-stock) → low battery 38.6% interrupted the tour →
+steered creep seated FIRST PASS → CHARGED to 95.0% → undocked,
+resumed, finished the tour. Exit 0.
+
+Branches (all local, nothing pushed): main = 5ce95e7 (ahead of
+origin by 16), feat/warehouse-amr-rfid kept at 223aeca for reference.
+
+Run it: `./run_all.sh` (house, GUI) or
+`docker run ... house_cleaner:jazzy --launch house_cleaner_bringup
+warehouse_cleaning.launch.py mode:=sim headless:=true` (warehouse).
