@@ -37,36 +37,43 @@ import sys
 import time
 
 import rclpy
-from rclpy.node import Node
-from rclpy.duration import Duration
-from rclpy.action import ActionClient
-from rclpy.qos import QoSProfile, QoSDurabilityPolicy, ReliabilityPolicy
-
 from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Twist
-from std_msgs.msg import Bool, Header
-from sensor_msgs.msg import BatteryState, LaserScan
-from nav_msgs.msg import Odometry, OccupancyGrid
-from nav2_msgs.action import NavigateToPose
-from tf2_ros import TransformListener, Buffer
-from std_srvs.srv import Trigger
-from lifecycle_msgs.srv import GetState
-
-from house_cleaner_msgs.msg import DockCommand
-from house_cleaner_msgs.srv import CreepToDock
 from house_cleaner_core.geometry import (
-    yaw_to_quat,
-    coverage_bounds,
     build_boustrophedon,
-    revalidate_goal,
     cell_value,
+    coverage_bounds,
+    revalidate_goal,
+    yaw_to_quat,
 )
 from house_cleaner_core.watchdog_decision import (
     battery_empty as _battery_empty_pure,
+)
+from house_cleaner_core.watchdog_decision import (
     nav_abort_reason as _nav_abort_reason_pure,
+)
+from house_cleaner_core.watchdog_decision import (
     nav_silent_stuck as _nav_silent_stuck_pure,
+)
+from house_cleaner_core.watchdog_decision import (
     return_budget_exceeded as _return_budget_exceeded_pure,
+)
+from house_cleaner_core.watchdog_decision import (
     vel_chain_stalled as _vel_chain_stalled_pure,
 )
+from lifecycle_msgs.srv import GetState
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState, LaserScan
+from std_msgs.msg import Bool, Header
+from std_srvs.srv import Trigger
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from house_cleaner_msgs.msg import DockCommand
+from house_cleaner_msgs.srv import CreepToDock
 
 # Room interior (world == initial map frame; matches house_room.world walls).
 # Used only as a fallback when the SLAM map window is degenerate.
@@ -326,13 +333,12 @@ class MissionSupervisor(Node):
                 f"LOW BATTERY ({self.battery_pct:.1f}%) — cancelling goal, "
                 "returning to dock"
             )
-        elif reason == "VEL_STALL":
-            if not self.vel_stall_fired:
-                self.vel_stall_fired = True
-                self.get_logger().error(
-                    "VEL_CHAIN_STALL — /cmd_vel_nav live but /cmd_vel silent; "
-                    "cancelling goal"
-                )
+        elif reason == "VEL_STALL" and not self.vel_stall_fired:
+            self.vel_stall_fired = True
+            self.get_logger().error(
+                "VEL_CHAIN_STALL — /cmd_vel_nav live but /cmd_vel silent; "
+                "cancelling goal"
+            )
         return reason
 
     # -------------------------------------------------------------- helpers
@@ -419,9 +425,7 @@ class MissionSupervisor(Node):
         cells fail fast.
         """
         if timeout is None:
-            if self.state == "RETURNING":
-                timeout = 90.0
-            elif self.goal_idx == 0 and self.state == "CLEANING":
+            if self.state == "RETURNING" or self.goal_idx == 0 and self.state == "CLEANING":
                 timeout = 90.0
             else:
                 # Fail fast on trap points (unreachable cells / MPPI freezes):
@@ -537,7 +541,8 @@ class MissionSupervisor(Node):
                 t.transform.translation.y,
                 yaw,
             )
-        except Exception:
+        except TransformException as e:
+            self.get_logger().debug(f"robot_pose_map: TF unavailable: {e}")
             return None
 
     # ------------------------------------------------------------ wait / map
@@ -635,10 +640,10 @@ class MissionSupervisor(Node):
                     continue
                 future = client.call_async(GetState.Request())
                 rclpy.spin_until_future_complete(self, future, timeout_sec=5.0)
-                if future.done() and future.result() is not None:
-                    if future.result().current_state.id == 3:
-                        pending.discard(name)
-                        self.get_logger().info(f"{name} lifecycle ACTIVE.")
+                if (future.done() and future.result() is not None
+                        and future.result().current_state.id == 3):
+                    pending.discard(name)
+                    self.get_logger().info(f"{name} lifecycle ACTIVE.")
             rclpy.spin_once(self, timeout_sec=0.5)
         for client in clients.values():
             client.destroy()
@@ -663,16 +668,14 @@ class MissionSupervisor(Node):
         
         while rclpy.ok() and (self.get_clock().now() - start_time) < timeout:
             # 1. Check Nav2 Server
-            if not nav_server_ready:
-                if self.nav.wait_for_server(timeout_sec=0.5):
-                    self.get_logger().info("Nav2 action server detected.")
-                    nav_server_ready = True
-            
+            if not nav_server_ready and self.nav.wait_for_server(timeout_sec=0.5):
+                self.get_logger().info("Nav2 action server detected.")
+                nav_server_ready = True
+
             # 2. Check Map
-            if not map_received:
-                if self.last_grid is not None:
-                    self.get_logger().info("Map received.")
-                    map_received = True
+            if not map_received and self.last_grid is not None:
+                self.get_logger().info("Map received.")
+                map_received = True
             
             if nav_server_ready and map_received:
                 break

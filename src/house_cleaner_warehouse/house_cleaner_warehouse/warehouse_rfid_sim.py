@@ -27,20 +27,19 @@ import os
 import sys
 
 import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.time import Time
-from rclpy.duration import Duration
-
-import yaml
-from tf2_ros import Buffer, TransformListener
-from ament_index_python.packages import get_package_share_directory
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from house_cleaner_msgs.msg import RfidTag
 from house_cleaner_msgs.srv import ScanStation
 
 
 def _load_yaml(path):
-    with open(path, "r") as f:
+    with open(path) as f:
         return yaml.safe_load(f) or {}
 
 
@@ -90,7 +89,8 @@ class WarehouseRfidSim(Node):
                 timeout=Duration(seconds=0.2),
             )
             return t.transform.translation.x, t.transform.translation.y
-        except Exception:
+        except TransformException as e:
+            self.get_logger().debug(f"robot pose unavailable: {e}")
             return None
 
     def _visible_tags(self):

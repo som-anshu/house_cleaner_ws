@@ -86,10 +86,13 @@ def build_tour(stations, start=(0.0, 0.0)):
     cx, cy = start
     last_xy = None
     while remaining:
-        def _key(s):
+        # Default-arg binding snapshots the loop variables: a bare closure
+        # over cx/cy/last_xy would late-bind if _key ever outlived the
+        # iteration (B023).  Binding now makes the intent explicit.
+        def _key(s, _cx=cx, _cy=cy, _last=last_xy):
             x, y = float(s["x"]), float(s["y"])
-            same_stop = 0 if last_xy is not None and (x, y) == last_xy else 1
-            return (same_stop, math.hypot(x - cx, y - cy), s["name"])
+            same_stop = 0 if _last is not None and (x, y) == _last else 1
+            return (same_stop, math.hypot(x - _cx, y - _cy), s["name"])
 
         nxt = min(remaining, key=_key)
         remaining.remove(nxt)

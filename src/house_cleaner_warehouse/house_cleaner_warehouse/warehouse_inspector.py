@@ -28,29 +28,28 @@ import sys
 import time
 
 import rclpy
-from rclpy.node import Node
-from rclpy.duration import Duration
-from rclpy.action import ActionClient
-from rclpy.qos import QoSProfile, QoSDurabilityPolicy, ReliabilityPolicy
-
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Twist
-from nav_msgs.msg import OccupancyGrid, Odometry
-from sensor_msgs.msg import BatteryState
-from std_msgs.msg import Bool, Header
-from lifecycle_msgs.srv import GetState
-from nav2_msgs.action import NavigateToPose
-from tf2_ros import Buffer, TransformListener
-from std_srvs.srv import Trigger
-
-from house_cleaner_msgs.msg import DockCommand, InventoryRecord
-from house_cleaner_msgs.srv import CreepToDock, ScanStation
 from house_cleaner_core.geometry import yaw_to_quat
 from house_cleaner_core.watchdog_decision import (
     battery_empty,
     nav_abort_reason,
 )
+from lifecycle_msgs.srv import GetState
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
+from std_msgs.msg import Bool, Header
+from std_srvs.srv import Trigger
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from house_cleaner_msgs.msg import DockCommand, InventoryRecord
+from house_cleaner_msgs.srv import CreepToDock, ScanStation
 from house_cleaner_warehouse.inventory import correlate, summarize
 from house_cleaner_warehouse.stations import build_tour, validate_stations
 
@@ -71,7 +70,7 @@ class WarehouseInspector(Node):
         self.declare_parameter("inspector.settle_s", 1.5)
         self.declare_parameter("inspector.loop", False)
 
-        p = lambda n: self.get_parameter(n).value  # noqa: E731
+        p = lambda n: self.get_parameter(n).value
         self.low_threshold = float(p("battery.low_threshold"))
         self.battery_critical = float(p("battery.critical"))
         self.charge_target = float(p("battery.charge_target"))
@@ -226,7 +225,8 @@ class WarehouseInspector(Node):
                 1.0 - 2.0 * (q.y * q.y + q.z * q.z),
             )
             return (t.transform.translation.x, t.transform.translation.y, yaw)
-        except Exception:
+        except TransformException as e:
+            self.get_logger().debug(f"robot_pose_map: TF unavailable: {e}")
             return None
 
     def send_goal(self, x, y, yaw, timeout=90.0):
@@ -475,10 +475,10 @@ class WarehouseInspector(Node):
                     continue
                 future = client.call_async(GetState.Request())
                 rclpy.spin_until_future_complete(self, future, timeout_sec=5.0)
-                if future.done() and future.result() is not None:
-                    if future.result().current_state.id == 3:
-                        pending.discard(name)
-                        self.get_logger().info(f"{name} lifecycle ACTIVE.")
+                if (future.done() and future.result() is not None
+                        and future.result().current_state.id == 3):
+                    pending.discard(name)
+                    self.get_logger().info(f"{name} lifecycle ACTIVE.")
             rclpy.spin_once(self, timeout_sec=0.5)
         for client in clients.values():
             client.destroy()

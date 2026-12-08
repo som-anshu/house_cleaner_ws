@@ -12,6 +12,8 @@ Docker/tmux-safe: Uses explicit line breaks instead of cursor positioning,
 and ASCII characters instead of Unicode block chars for reliable render in
 docker-compose logs and tmux.
 """
+import math
+
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import BatteryState
@@ -29,7 +31,7 @@ class Monitor(Node):
     def _battery_cb(self, msg):
         # 0..1 → percent; -1 / NaN / negative = unknown → keep last reading.
         pct = msg.percentage
-        if pct is None or not isinstance(pct, (int, float)) or pct != pct or pct < 0.0:
+        if pct is None or not isinstance(pct, (int, float)) or math.isnan(pct) or pct < 0.0:
             return
         self.battery_pct = pct * 100.0 if pct <= 1.0 else pct
         self.last_battery_update = self.get_clock().now()

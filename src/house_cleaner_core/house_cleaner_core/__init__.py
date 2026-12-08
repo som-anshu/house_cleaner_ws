@@ -1,6 +1,6 @@
 # core geometry + coverage helpers (no ROS2 dependency)
 
-from house_cleaner_core.watchdog_decision import (  # noqa: E402
+from house_cleaner_core.watchdog_decision import (
     NAV_SILENT_HOLD_S,
     battery_empty,
     nav_abort_reason,

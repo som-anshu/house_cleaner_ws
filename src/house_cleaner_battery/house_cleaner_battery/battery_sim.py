@@ -27,16 +27,15 @@ import math
 import sys
 
 import rclpy
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import (
-    QoSProfile,
     QoSDurabilityPolicy,
+    QoSProfile,
     ReliabilityPolicy,
 )
-
-from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import Bool, Header
+from std_msgs.msg import Bool
 
 from house_cleaner_msgs.msg import DockCommand, DockState
 
@@ -124,9 +123,7 @@ class BatterySim(Node):
         self.charge_cmd = msg.command
         if msg.command == DockCommand.CMD_START:
             self.charging = True
-        elif msg.command == DockCommand.CMD_STOP:
-            self.charging = False
-        elif msg.command == DockCommand.CMD_FAULT:
+        elif msg.command == DockCommand.CMD_STOP or msg.command == DockCommand.CMD_FAULT:
             self.charging = False
 
     def _seated_cb(self, msg):

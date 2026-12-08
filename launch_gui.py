@@ -18,14 +18,15 @@ directory and the ROS distro is detected from /opt/ros -- nothing here
 hardcodes a username, workspace location or distro.
 """
 
-import tkinter as tk
-from tkinter import ttk, scrolledtext
-import subprocess
-import threading
+import contextlib
 import os
-import sys
-import time
 import signal
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import scrolledtext, ttk
 
 # ============================================================================
 # Configuration
@@ -87,7 +88,7 @@ def run_ros_cmd(cmd, timeout=10):
         return result.returncode, result.stdout.strip(), result.stderr.strip()
     except subprocess.TimeoutExpired:
         return -1, "", "TIMEOUT"
-    except Exception as e:
+    except (OSError, ValueError) as e:
         return -2, "", str(e)
 
 
@@ -132,10 +133,8 @@ _LAUNCH_PIDS = []
 
 
 def _kill_process_group(pid, sig=signal.SIGTERM):
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
 
 
 def stop_all_processes():
@@ -351,9 +350,7 @@ class HouseCleanerLauncher:
             if line:
                 self.log(line)
                 # Update status based on log content
-                if "mission_supervisor" in line and "MISSION START" in line:
-                    self.set_status("Mission", "CLEANING", "ok")
-                elif "CLEANING" in line and "goal" in line:
+                if "mission_supervisor" in line and "MISSION START" in line or "CLEANING" in line and "goal" in line:
                     self.set_status("Mission", "CLEANING", "ok")
                 elif "RETURNING" in line or "DOCKING" in line:
                     self.set_status("Mission", "DOCKING", "warn")

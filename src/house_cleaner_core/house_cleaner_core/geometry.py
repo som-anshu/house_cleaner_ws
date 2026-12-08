@@ -83,7 +83,7 @@ def revalidate_goal(grid, x, y, max_sweep_m=2.0, blocked=None):
     """
     if blocked is None:
         # Default: known-occupied or unknown/out-of-window is blocked.
-        blocked = lambda g, px, py: not is_known_free(cell_value(g, px, py))  # noqa: E731
+        blocked = lambda g, px, py: not is_known_free(cell_value(g, px, py))
     if not blocked(grid, x, y):
         return (x, y, None)
     info = grid.info
@@ -97,7 +97,7 @@ def revalidate_goal(grid, x, y, max_sweep_m=2.0, blocked=None):
                 continue  # off-window snap target — not a valid escape
             if not blocked(grid, cx, y):
                 return (cx, y, None)
-    return (x, y, "row blocked within %g m sweep" % max_sweep_m)
+    return (x, y, f"row blocked within {max_sweep_m:g} m sweep")
 
 
 def build_boustrophedon(bounds, strip, grid=None):

@@ -123,9 +123,9 @@ def main():
         print(
             f"{t:5.1f} {r['pos'][0]:7.3f} {r['pos'][1]:7.3f} "
             f"{(r['spd'] or 0):7.3f} "
-            f"{nav_x:7.3f} {('%.2f' % an) if an is not None else 'NA':>7} "
-            f"{sm_x:8.3f} {('%.2f' % asm) if asm is not None else 'NA':>7} "
-            f"{out_x:7.3f} {('%.2f' % ao) if ao is not None else 'NA':>7} "
+            f"{nav_x:7.3f} {f'{an:.2f}' if an is not None else 'NA':>7} "
+            f"{sm_x:8.3f} {f'{asm:.2f}' if asm is not None else 'NA':>7} "
+            f"{out_x:7.3f} {f'{ao:.2f}' if ao is not None else 'NA':>7} "
             f"{r['path_n']:5d} {r['disp']:7.4f}"
         )
     d.destroy_node()

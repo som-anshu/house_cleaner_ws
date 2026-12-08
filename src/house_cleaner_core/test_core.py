@@ -1,12 +1,13 @@
 """Tiny self-check for house_cleaner_core.geometry (run with python3)."""
 import math
 
+from house_cleaner_core.dock_steer import pick_face_rays, steer_toward_face
 from house_cleaner_core.geometry import (
-    cell_value,
-    revalidate_goal,
     build_boustrophedon,
-    coverage_bounds,
+    cell_value,
     clamp,
+    coverage_bounds,
+    revalidate_goal,
 )
 from house_cleaner_core.watchdog_decision import (
     battery_empty,
@@ -15,7 +16,6 @@ from house_cleaner_core.watchdog_decision import (
     return_budget_exceeded,
     vel_chain_stalled,
 )
-from house_cleaner_core.dock_steer import steer_toward_face, pick_face_rays
 
 
 class _Grid:

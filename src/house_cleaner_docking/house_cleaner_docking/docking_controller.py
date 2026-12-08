@@ -29,23 +29,23 @@ import threading
 import time
 
 import rclpy
-from rclpy.node import Node
-from rclpy.duration import Duration
+from geometry_msgs.msg import Twist
+from house_cleaner_core.dock_steer import steer_toward_face
+from nav_msgs.msg import Odometry
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
 from rclpy.qos import (
-    QoSProfile,
     QoSDurabilityPolicy,
+    QoSProfile,
     ReliabilityPolicy,
 )
-
-from geometry_msgs.msg import Twist
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
 from house_cleaner_msgs.srv import CreepToDock
-from house_cleaner_core.dock_steer import steer_toward_face
 
 
 class DockingController(Node):
@@ -91,7 +91,6 @@ class DockingController(Node):
         self.scan_sub = self.create_subscription(
             LaserScan, "/scan", self._scan_cb, 10
         )
-        from nav_msgs.msg import Odometry
         self._odom_speed = 0.0
         self.create_subscription(Odometry, "/odom", self._odom_cb, 10)
 

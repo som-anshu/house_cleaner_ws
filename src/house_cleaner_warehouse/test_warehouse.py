@@ -4,6 +4,7 @@
         python3 src/house_cleaner_warehouse/test_warehouse.py
 """
 
+import math
 import os
 import sys
 
@@ -101,7 +102,6 @@ def test_correlate_dedupes_and_handles_missing_pose():
     ]
     recs = correlate(reads, None)
     assert len(recs) == 1  # one physical tag = one record
-    import math
     assert math.isnan(recs[0]["pose_x"])  # pose still records (as NaN)
 
 

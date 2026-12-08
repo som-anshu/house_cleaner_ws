@@ -3,7 +3,7 @@
 import sys
 
 import rclpy
-from action_msgs.msg import GoalStatus, GoalStatusArray
+from action_msgs.msg import GoalInfo, GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
@@ -39,8 +39,6 @@ def main():
         )
         for st in active:
             try:
-                from action_msgs.msg import GoalInfo
-
                 gi = GoalInfo()
                 gi.goal_id = st.goal_id
                 if cli.wait_for_service(timeout_sec=2.0):
@@ -53,13 +51,13 @@ def main():
                     # Fallback: ActionClient cancel-all path
                     client._cancel_goal_async(None)
                     print("fallback cancel attempted")
-            except Exception as e:
+            except (RuntimeError, ValueError) as e:
                 print("err", e, file=sys.stderr)
     # Also try empty-uuid cancel (some Nav2 versions accept it).
     try:
         client._cancel_goal_async(None)
-    except Exception:
-        pass
+    except (RuntimeError, ValueError) as e:
+        print(f"cancel-all fallback failed: {e}", file=sys.stderr)
     node.destroy_subscription(sub)
     node.destroy_node()
     rclpy.shutdown()

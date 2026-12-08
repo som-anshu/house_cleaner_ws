@@ -32,10 +32,9 @@ import sys
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
-
-from std_msgs.msg import Bool, Float64
 from sensor_msgs.msg import BatteryState
+from std_msgs.msg import Bool, Float64
+
 from house_cleaner_msgs.msg import DockCommand, DockState
 
 
