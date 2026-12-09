@@ -1099,3 +1099,35 @@ Runtime regression after touching 20 files: house stack headless READY
 45 s, goals 1-3 done, battery 95.2%, no tracebacks. Warehouse steer/
 creep path unchanged since its verified run except the shared
 docking-controller import hoist (py_compile + lint clean).
+
+### 2026-12-09 — Star-shaped map (cumulative SLAM drift) FIXED
+
+Symptom: after some minutes the mapped rectangle shears into a
+star/second rotated rectangle.
+
+Measured on the live stack before the fix:
+- SLAM window grew to 157x156 cells (7.85x7.8 m) for a 4.65x5.75 m room
+  (was 140x151 at 16 min, still growing) - pose-graph stretching.
+- `map->odom` probe over 80 s: 0 discontinuities >5cm/3deg - NOT the
+  Oct tearing mechanism (wz_max already fixed); this is slow cumulative
+  drift, a different failure.
+- `/scan` only ~4-5 Hz under load (0.20-0.26 s period).
+
+Root causes (all in slam_toolbox_gazebo_params.yaml):
+1. Fine-match gate 0.15 accepted mediocre alignments indefinitely;
+   each accepted node bakes integration error into the graph. -> 0.35.
+   link_scan_maximum_distance 1.0 -> 0.5 (only adjacent scans constrain).
+2. Loop closure: gates coarse 0.35 / fine 0.45, search 3.0 m. A wrong
+   closure is the only mechanism that re-places good geometry into a
+   rotated second rectangle (the star). -> coarse 0.6 / fine 0.65,
+   search 1.5 m, loop_search_maximum_distance 1.5.
+3. minimum_travel_distance 0.15 / heading 0.20 created a graph node
+   every ~0.15 m at 4-5 Hz scans = maximal error samples. -> 0.30 /
+   0.30 (still below the 0.48 m undock bound that motivated 0.15).
+
+Verified after relaunch (params confirmed live via `ros2 param get`):
+accelerated drain (1.5%/s) forced 2 full coverage passes + dock/charge/
+undock cycles; window stable 94-95 x 116-117 cells (room is 93x115 at
+0.05 m) for 10+ min vs 157x156 unbounded growth before. Mission healthy
+throughout. Note: the [FAIL] Gazebo check in run_all --verify is a
+false alarm on Jazzy GUI mode (process is `gz sim -r`, not gz-sim-main).

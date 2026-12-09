@@ -34,8 +34,15 @@ slam_toolbox:
     # ~0.5 m and the robot's map pose sat *inside* the dock after every
     # undock. The planner then failed with "Failed to create plan" on every
     # goal because the start was enclosed by the dock's lethal cells.
-    minimum_travel_distance: 0.15
-    minimum_travel_heading: 0.20
+    #
+    # STAR-MAP FIX: coarsened from 0.15 m / 0.20 rad to 0.30 m / 0.30 rad.
+    # /scan only publishes at ~4-5 Hz under load, so the old thresholds
+    # created a graph node every ~0.15 m -- each one an independent
+    # integration-error sample stretched over the long mission. Fewer,
+    # better-separated nodes (still well under the 0.48 m undock bound)
+    # give the optimizer less rope to shear the rectangle with.
+    minimum_travel_distance: 0.30
+    minimum_travel_heading: 0.30
 
     # --- Fine scan matching ------------------------------------------------
     # MEASURED PROBLEM: map->odom was jumping 45-143 cm while odometry moved
@@ -59,18 +66,35 @@ slam_toolbox:
     # Default 0.1 is permissive enough to accept a poor alignment and publish
     # it, which is what produces the jumps; 0.15 makes rejection (and therefore
     # "keep the odometry prediction") the safer outcome.
-    link_match_minimum_response_fine: 0.15
-    link_scan_maximum_distance: 1.0
-    loop_search_maximum_distance: 3.0
+    #
+    # STAR-MAP FIX (2026-12-09): 0.15 was still accepting mediocre matches
+    # indefinitely -- each accepted node bakes a small integration error
+    # into the pose graph, and over a multi-minute mission those errors
+    # accumulate until the mapped rectangle shears into a star. Measured
+    # on the running stack: after 16 min the SLAM window had grown past
+    # 150x150 cells (7.5x7.5 m) for a 4.65x5.75 m room. Raised to 0.35:
+    # good alignments in this room score well above that; borderline
+    # ones now fall back to odometry prediction instead of deforming
+    # the graph. link_scan_maximum_distance tightened with it so only
+    # genuinely adjacent scans constrain each other.
+    link_match_minimum_response_fine: 0.35
+    link_scan_maximum_distance: 0.5
+    loop_search_maximum_distance: 1.5
 
     # --- Loop closure ------------------------------------------------------
     # Keep loop closing ON (it is what corrects accumulated map error over a
     # long mission) but bound its search so a closure cannot teleport the pose
     # across the room. Searches only within loop_search_maximum_distance.
+    #
+    # STAR-MAP FIX: gates raised (coarse 0.35->0.6, fine 0.45->0.65) and
+    # the search window shrunk 3.0->1.5 m. A wrong closure is the only
+    # mechanism that *re-places* already-good geometry into a rotated
+    # copy (the star's second rectangle); a missed closure merely leaves
+    # odometry-scale drift, which fine matching already handles.
     do_loop_closing: true
-    loop_search_space_dimension: 3.0
-    loop_match_minimum_response_coarse: 0.35
-    loop_match_minimum_response_fine: 0.45
+    loop_search_space_dimension: 1.5
+    loop_match_minimum_response_coarse: 0.6
+    loop_match_minimum_response_fine: 0.65
 
     # Smoothing/correction cadence -- matches map_update_interval so the map and
     # the correction are consistent with each other.
