@@ -1100,6 +1100,46 @@ Runtime regression after touching 20 files: house stack headless READY
 creep path unchanged since its verified run except the shared
 docking-controller import hoist (py_compile + lint clean).
 
+### 2026-12-09 — Foxglove any-device access: LAN + public wss tunnel, read-only bridge
+
+Goal: view house_cleaner Foxglove data from any device (browser, anywhere).
+Findings, all verified live on host `sayu` (CachyOS), container
+house_cleaner_jazzy:
+- Bridge already binds 0.0.0.0:8765, Docker-published; handshake HTTP 101 on
+  ws://localhost:8765 AND ws://<LAN-IP>:8765 (172.21.3.174 at the time;
+  Docker's publish bypasses the host ufw INPUT chain here). LAN/app access
+  needed nothing but the LAN IP — docs/scripts only ever printed localhost.
+- Hosted web app (app.foxglove.dev) now redirects /view to /signin
+  (Google/Microsoft/SSO/email, no anonymous mode); verified in Chrome
+  DevTools: the ds.url deep link survives via returnTo= and connects after
+  the one-time sign-in. Self-host image ghcr.io/foxglove/studio:latest now
+  returns 403 (private) — tried, abandoned; do not retry without checking.
+- SECURITY: bridge defaulted to capabilities clientPublish+services+
+  parameters with `.*` whitelists = any remote client could publish
+  /cmd_vel etc. Those params are READ-ONLY at runtime (ros2 param set /
+  SetParameters both refuse), so hardening lives in the launch files:
+  capabilities=[connectionGraph, assets], service/param/client_topic
+  whitelists=[(?!)]. Provided layout is view-only, unaffected. Applied to
+  house_cleaning, warehouse_cleaning and foxglove_bridge launch files;
+  stack relaunched via ./run_all.sh (its Gazebo verifier FAILed once while
+  `gz sim server` was demonstrably running — pattern false negative).
+- Remote path shipped: `foxglove_remote.sh` (new) — verifies localhost+LAN
+  handshakes, manages a no-account Cloudflare QUICK tunnel
+  (wss://<random>.trycloudflare.com -> localhost:8765; URL rotates per
+  restart; log /tmp/opencode/foxglove_tunnel.log; --status/--stop), prints
+  browser deep link + LAN ws + phone QR. cloudflared installed to
+  ~/.local/bin (2026.12.0). Verified through the Cloudflare edge with a
+  raw protocol client (uv run --with websockets): serverInfo caps=
+  [connectionGraph, assets] only, 77 channels advertised, /battery_state
+  CDR frames flowing. Plain GETs to the bridge close with EOF by design —
+  only the foxglove.sdk.v1 WS upgrade works; curl must use --http1.1.
+- Persistent private alternative installed but awaiting user sign-in:
+  tailscale 1.106.4 (pacman, tailscaled enabled+active), `tailscale up`
+  pending at last check (login URL printed by foxglove_remote.sh). After
+  login: `sudo tailscale serve --bg --https=443 http://localhost:8765`.
+
+Run it: `./run_all.sh` (stack) then `./foxglove_remote.sh` (links/QR).
+
 ### 2026-12-09 — Star-shaped map (cumulative SLAM drift) FIXED
 
 Symptom: after some minutes the mapped rectangle shears into a

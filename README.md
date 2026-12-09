@@ -302,10 +302,30 @@ The single `house_cleaning.launch.py` drives both sim and real hardware
 
 Foxglove provides web-based visualization accessible from any device on your network.
 
+**Any-device access — one command:** `./foxglove_remote.sh` verifies the
+bridge on localhost + LAN, starts a Cloudflare quick tunnel publishing a
+`wss://<random>.trycloudflare.com` endpoint for it, and prints links + a
+phone QR code. `./foxglove_remote.sh --status` re-checks without restarting
+anything; `--stop` kills the tunnel. The tunnel URL changes on every restart.
+
 **Access:**
-1. Open <https://app.foxglove.dev> in a browser (or the Foxglove desktop app).
-2. Choose **Open connection** → **Foxglove WebSocket**.
-3. Enter `ws://localhost:8765` and connect.
+1. **Browser, anywhere:** open the deep link the script prints —
+   `https://app.foxglove.dev/?ds=foxglove-websocket&ds.url=wss%3A%2F%2F<random>.trycloudflare.com`.
+   Foxglove asks for a one-time free sign-in per browser (Google/Microsoft/
+   email); the link survives it via `returnTo=` and connects automatically.
+2. **Same Wi-Fi, Foxglove app:** Open connection → Foxglove WebSocket →
+   `ws://<host-LAN-IP>:8765` (the script prints this host's LAN IP).
+3. **This host only:** `ws://localhost:8765`.
+4. **Persistent/private (optional):** after `tailscale up`, publish with
+   `sudo tailscale serve --bg --https=443 http://localhost:8765` and use
+   `wss://<host>.<tailnet>.ts.net` from tailnet devices instead of the tunnel.
+
+> **Read-only remotely, by design:** all launch files set the bridge
+> `capabilities` to `[connectionGraph, assets]` and deny-all
+> (`(?!)`) publish/service/param whitelists (these params are read-only at
+> runtime, so they live in the launch files). Anonymous remote clients can
+> view every topic in the layout but cannot publish to ROS topics, call
+> services, or write parameters. Local teleop/tools are unaffected.
 
 The bridge is a **WebSocket server, not a web page** — navigating directly to
 `http://localhost:8765` returns an HTTP error by design. A plain page load also
