@@ -334,6 +334,12 @@ def generate_launch_description():
         parameters=[{
             'port': 8765, 'address': '0.0.0.0',
             'num_threads': 2, 'max_qos_depth': 10,
+            # Read-only remote access (any-device browsing): no client
+            # publish, service calls or parameter writes. The provided
+            # layout is view-only, so nothing in it needs those.
+            'capabilities': ['connectionGraph', 'assets'],
+            'service_whitelist': ['(?!)'], 'param_whitelist': ['(?!)'],
+            'client_topic_whitelist': ['(?!)'],
         }],
         condition=IfCondition(gui),
     )

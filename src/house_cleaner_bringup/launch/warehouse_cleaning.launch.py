@@ -246,6 +246,10 @@ def generate_launch_description():
         parameters=[{
             'port': 8765, 'address': '0.0.0.0',
             'num_threads': 2, 'max_qos_depth': 10,
+            # Read-only remote access (see house_cleaning.launch.py).
+            'capabilities': ['connectionGraph', 'assets'],
+            'service_whitelist': ['(?!)'], 'param_whitelist': ['(?!)'],
+            'client_topic_whitelist': ['(?!)'],
         }],
         condition=IfCondition(gui),
     )

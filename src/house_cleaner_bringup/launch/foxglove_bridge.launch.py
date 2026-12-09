@@ -9,11 +9,13 @@
 # Usage:
 #   ros2 launch house_cleaner_bringup foxglove_bridge.launch.py
 #
-# Access Foxglove:
-#   1. Open browser to: http://localhost:8765
-#   2. Or use Foxglove app: ws://localhost:8765
-#   3. Select "Foxglove WebSocket" as the connection type
-#   4. Enter: ws://localhost:8765
+# Access Foxglove (the bridge is a WebSocket server, not a web page --
+# browsing to http://localhost:8765 will NOT work):
+#   1. Open https://app.foxglove.dev in a browser (any device), or the
+#      Foxglove desktop/mobile app.
+#   2. Select "Foxglove WebSocket" as the connection type.
+#   3. Enter ws://<this-host-LAN-IP>:8765 on the same network, or the
+#      wss:// URL printed by ./foxglove_remote.sh from elsewhere.
 #
 # Features:
 #   - Real-time visualization of /map, /scan, /tf, /odom
@@ -51,6 +53,10 @@ def generate_launch_description():
             'include_topics': [],
             # Use compression for large messages
             'use_compression': True,
+            # Read-only remote access (see house_cleaning.launch.py).
+            'capabilities': ['connectionGraph', 'assets'],
+            'service_whitelist': ['(?!)'], 'param_whitelist': ['(?!)'],
+            'client_topic_whitelist': ['(?!)'],
         }],
     )
 
