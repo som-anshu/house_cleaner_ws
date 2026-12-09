@@ -73,7 +73,7 @@ shell: ## Open a new terminal inside the running container (ROS env ready)
 	./launch_container_terminal.sh
 
 lint: ## Static checks (ruff via uv; config in ruff.toml)
-	uv tool run ruff check src launch_gui.py scripts
+	uv tool run --system-certs ruff check src launch_gui.py scripts
 
 test: ## Host-side unit tests (pure logic, no ROS/Gazebo needed)
 	PYTHONPATH=$(WS_PATH)/src/house_cleaner_core python3 $(WS_PATH)/src/house_cleaner_core/test_core.py

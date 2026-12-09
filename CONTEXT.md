@@ -1140,6 +1140,33 @@ house_cleaner_jazzy:
 
 Run it: `./run_all.sh` (stack) then `./foxglove_remote.sh` (links/QR).
 
+**Update same day — Tailscale login done, Serve blocked on admin toggle:**
+tailnet `somanshu025@gmail.com`, node sayu = 100.90.85.95,
+`sayu.tail3e8c73.ts.net`. `tailscale serve --bg --https=443` first HUNG
+(>180 s, no config): root cause was this LAN's intermittent Sophos TLS
+interception — tailscaled journal showed controlplane certs failing system
++ LE roots (`certificate signed by unknown authority`, Sophos MITM warning).
+Fix applied: extracted the presented self-signed Sophos root (serial
+41DA3482…) into `/etc/ca-certificates/trust-source/anchors/sophos-ssl-ca.crt`
++ `update-ca-trust extract`, restarted tailscaled (self-healed in ~1 s:
+`machineAuthorized=true`, login-state ok; transient proxy 502s on register
+retries are path noise, TLS errormsg now always empty). Logged in
+~/system-config-changelog.md with revert steps. Serve then fast-fails
+cleanly: "Serve is not enabled on your tailnet" + node enable link
+(login.tailscale.com/f/serve?node=n12Gc…) — that toggle is tailnet-owner
+only; after the user flips it, re-run the serve command and verify wss
+handshake (foxglove_remote.sh now detects Serve-active and prints the
+tailnet browser deep link). Cloudflare tunnel path unaffected (still
+HTTP 101). MagicDNS-on-this-host health warning (resolved/NM) remains;
+other tailnet devices resolve the ts.net name normally. Note: the
+container was later found REMOVED (cause unknown; watchdog log ends
+14:00, host watchdog/monitor gone) and relaunched clean via
+./run_all.sh (READY + Foxglove 101; Gazebo verifier FAIL is the known
+pattern false-negative). Also: `make lint` now uses
+`uv tool run --system-certs` — uv's bundled roots reject this network's
+Sophos-intercepted PyPI TLS, the system store (with the anchor above)
+does not.
+
 ### 2026-12-09 — Star-shaped map (cumulative SLAM drift) FIXED
 
 Symptom: after some minutes the mapped rectangle shears into a

@@ -109,7 +109,17 @@ if command -v tailscale >/dev/null 2>&1; then
   if tailscale status >/dev/null 2>&1; then
     fqdn="$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin).get("Self",{}).get("DNSName","").rstrip("."))' 2>/dev/null)"
     if [ -n "$fqdn" ]; then
-      echo "Tailscale: wss://$fqdn (after: sudo tailscale serve --bg --https=443 http://localhost:8765)"
+      if tailscale serve status 2>/dev/null | grep -q "https"; then
+        ts_enc="$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "wss://$fqdn")"
+        echo "Tailscale Serve ACTIVE (persistent, tailnet devices only):"
+        echo "  wss://$fqdn"
+        echo "  Browser (device must be on your tailnet): https://app.foxglove.dev/?ds=foxglove-websocket&ds.url=$ts_enc"
+      else
+        echo "Tailscale logged in, Serve not published yet:"
+        echo "  sudo tailscale serve --bg --https=443 http://localhost:8765  # then wss://$fqdn"
+        echo "  First time only, the serve command prints an enable-Serve link:"
+        echo "  open it once (admin console toggle for this node), then re-run."
+      fi
     fi
   else
     login_url="$(tailscale status 2>&1 | grep -oE 'https://login\.tailscale\.com/[A-Za-z0-9/]+' | head -n1)"

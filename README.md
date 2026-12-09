@@ -319,6 +319,11 @@ anything; `--stop` kills the tunnel. The tunnel URL changes on every restart.
 4. **Persistent/private (optional):** after `tailscale up`, publish with
    `sudo tailscale serve --bg --https=443 http://localhost:8765` and use
    `wss://<host>.<tailnet>.ts.net` from tailnet devices instead of the tunnel.
+   First time, the serve command prints an *enable Serve* link — open it once
+   (tailnet-owner toggle for that node), then re-run the command. On networks
+   with TLS interception (e.g. Sophos), tailscaled may also need that MITM CA
+   in the system trust store or its control-plane TLS/Serve provisioning hangs;
+   see CONTEXT.md 2026-12-09.
 
 > **Read-only remotely, by design:** all launch files set the bridge
 > `capabilities` to `[connectionGraph, assets]` and deny-all
